@@ -3,6 +3,7 @@
 import re
 import tomllib
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 from photo_keeper.layout import FIELDS, Layout
@@ -21,6 +22,17 @@ class DeletionConfig:
 
 
 @dataclass(frozen=True)
+class ModifiedWindow:
+    modified_from: datetime
+    modified_before: datetime
+
+    def includes(self, modified: datetime) -> bool:
+        if modified.tzinfo is None:
+            modified = modified.replace(tzinfo=UTC)
+        return self.modified_from <= modified < self.modified_before
+
+
+@dataclass(frozen=True)
 class StepConfig:
     kind: str
     source: str | Layout  # An rclone remote, a local layout, or "previous".
@@ -29,6 +41,7 @@ class StepConfig:
     recursive: bool = True
     date_source: str = "capture"
     delete_source: bool = False
+    window: ModifiedWindow | None = None
 
     @property
     def outputs(self) -> tuple[Layout, ...]:
@@ -148,6 +161,17 @@ def _layout(value: object, label: str) -> Layout:
     return Layout(path)
 
 
+def _modified_window(value: object, label: str) -> ModifiedWindow:
+    if not isinstance(value, dict) or value.keys() != {"modified_from", "modified_before"}:
+        raise ConfigError(f"{label} window requires modified_from and modified_before.")
+    start, end = value["modified_from"], value["modified_before"]
+    if not all(isinstance(stamp, datetime) and stamp.tzinfo is not None for stamp in (start, end)):
+        raise ConfigError(f"{label} window boundaries must be TOML datetimes with UTC offsets.")
+    if start >= end:
+        raise ConfigError(f"{label} window modified_from must precede modified_before.")
+    return ModifiedWindow(start, end)
+
+
 def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
     if not isinstance(value, list) or not value:
         raise ConfigError(f"{chain_label} steps must be a nonempty array of tables.")
@@ -165,6 +189,7 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
             "recursive",
             "date_source",
             "delete_source",
+            "window",
         }:
             raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
         kind = table.get("type")
@@ -217,7 +242,14 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
         date_source = table.get("date_source", "capture")
         if date_source not in ("capture", "modified"):
             raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
-        step = StepConfig(kind, source, destination, tuple(routes), recursive, date_source, delete)
+        window = None
+        if "window" in table:
+            if not isinstance(source, str) or source == "previous":
+                raise ConfigError(f"{label} window requires a copy step with from.rclone.")
+            window = _modified_window(table["window"], label)
+        step = StepConfig(
+            kind, source, destination, tuple(routes), recursive, date_source, delete, window
+        )
         if any(output.overlaps(other) for output in step.outputs for other in protected):
             raise ConfigError(f"{label} output overlaps an input or another step's output.")
         protected.extend(step.outputs)

@@ -27,8 +27,8 @@ def safe_path(root: Path, path: Path) -> None:
 def _digest(client: Rclone, path: Path, kind: str) -> str:
     if kind == "dropbox":
         return dropbox_hash(path)
-    if kind == "quickxor":
-        return client.quickxor(path)
+    if kind in {"quickxor", "mailru"}:
+        return client.hashsum(kind, path)
     with path.open("rb") as file:
         return hashlib.file_digest(file, kind).hexdigest()
 

@@ -80,6 +80,20 @@ and the modification time. Existing files with different contents are kept and n
 receive a checksum suffix. Legacy chain settings are still accepted with their original
 layout. To use the new layout, replace them with explicit step tables.
 
+### Limit a remote copy to a date window
+
+An rclone copy step can select files by the remote modification time before download:
+
+```toml
+window = { modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-01T00:00:00+03:00 }
+```
+
+Write both values as TOML datetimes with offsets. The start is inclusive, and the end is
+exclusive. Files without a modification time are skipped. The window also limits any
+source cleanup enabled on that step. `date_source` still controls how local folder names
+are chosen. Configure Mail.ru Cloud with an app password through `photo-keeper login`.
+Photo Keeper uses rclone to verify Mail.ru checksums. [rclone Mail.ru setup](https://rclone.org/mailru/)
+
 ## Optional cleanup
 
 Set `delete_source = true` on the step that reads the input you want to clean up. Cleanup

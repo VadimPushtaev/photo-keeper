@@ -62,8 +62,13 @@ class FakeRclone:
         if failed:
             raise KeeperError("rclone copy failed")
 
-    def quickxor(self, path):
-        assert path.is_file()
+    def hashsum(self, kind, path):
+        if kind == "mailru":
+            data = path.read_bytes()
+            if len(data) <= 20:
+                return data.ljust(20, b"\0").hex()
+            return hashlib.sha1(b"mrCloud" + data + str(len(data)).encode()).hexdigest()
+        assert kind == "quickxor" and path.is_file()
         return "1" * 40
 
 

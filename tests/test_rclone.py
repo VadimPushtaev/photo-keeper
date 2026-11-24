@@ -67,6 +67,7 @@ def test_listing_parses_rclone_output_and_uses_named_remote(process, tmp_path, r
         ({"md5": "a" * 32}, ("md5", "a" * 32)),
         ({"sha1": "a" * 40}, ("sha1", "a" * 40)),
         ({"quickxor": "a" * 40}, ("quickxor", "a" * 40)),
+        ({"mailru": "B" * 40}, ("mailru", "b" * 40)),
         ({"sha256": "b" * 64, "sha1": "a" * 40}, ("sha256", "b" * 64)),
         ({"dropbox": "bad", "md5": "a" * 32}, ("md5", "a" * 32)),
         ({"dropbox": "x" * 64}, None),
@@ -197,18 +198,20 @@ def test_subprocess_errors_are_reported(process, stderr, expected):
         Rclone().list_files("cloud:", True)
 
 
-def test_quickxor_uses_rclone_for_local_hashing(process, tmp_path):
+@pytest.mark.parametrize("kind", ["quickxor", "mailru"])
+def test_provider_hashes_use_rclone(process, tmp_path, kind):
     path = tmp_path / "a b.jpg"
     process.return_value.stdout = "A" * 40 + "  a b.jpg\n"
-    assert Rclone().quickxor(path) == "a" * 40
-    assert process.call_args.args[0] == ["rclone", "hashsum", "quickxor", "--", str(path)]
+    assert Rclone().hashsum(kind, path) == "a" * 40
+    assert process.call_args.args[0] == ["rclone", "hashsum", kind, "--", str(path)]
 
 
 @pytest.mark.parametrize("output", ["", "UNSUPPORTED  file", "x" * 40 + "  file"])
-def test_quickxor_never_accepts_missing_or_invalid_results(process, tmp_path, output):
+@pytest.mark.parametrize("kind", ["quickxor", "mailru"])
+def test_provider_hash_rejects_missing_or_invalid_digest(process, tmp_path, output, kind):
     process.return_value.stdout = output
-    with pytest.raises(KeeperError, match="invalid QuickXor"):
-        Rclone().quickxor(tmp_path / "file")
+    with pytest.raises(KeeperError, match=f"invalid {kind}"):
+        Rclone().hashsum(kind, tmp_path / "file")
 
 
 def test_listing_remote_root_excludes_the_reserved_holding_area(process):

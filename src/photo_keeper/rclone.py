@@ -10,7 +10,7 @@ from pathlib import Path
 
 from photo_keeper.errors import KeeperError
 
-_HASH_LENGTHS = {"sha256": 64, "dropbox": 64, "sha1": 40, "md5": 32, "quickxor": 40}
+_HASH_LENGTHS = {"sha256": 64, "dropbox": 64, "sha1": 40, "md5": 32, "quickxor": 40, "mailru": 40}
 HOLD_FOLDER = ".photo-keeper-cleanup"
 
 
@@ -151,9 +151,9 @@ class Rclone:
             input_text=_manifest(paths),
         )
 
-    def quickxor(self, path: Path) -> str:
-        output = self._run("hashsum", "quickxor", "--", str(path))
+    def hashsum(self, kind: str, path: Path) -> str:
+        output = self._run("hashsum", kind, "--", str(path))
         digest = output.split(maxsplit=1)[0] if output.strip() else ""
-        if not re.fullmatch(r"[0-9a-fA-F]{40}", digest):
-            raise KeeperError(f"rclone returned an invalid QuickXor checksum for {path}.")
+        if not re.fullmatch(rf"[0-9a-fA-F]{{{_HASH_LENGTHS[kind]}}}", digest):
+            raise KeeperError(f"rclone returned an invalid {kind} checksum for {path}.")
         return digest.lower()

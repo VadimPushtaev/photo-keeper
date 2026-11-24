@@ -246,6 +246,28 @@ def _delete_source_batch(client: Rclone, source: str, paths: list[Path], result:
     return True
 
 
+def _within_window(step: StepConfig, entries: list[RemoteFile]) -> list[RemoteFile]:
+    window = step.window
+    if window is None:
+        return entries
+    eligible = []
+    missing = 0
+    for entry in entries:
+        if entry.modified is None:
+            missing += 1
+        elif window.includes(entry.modified):
+            eligible.append(entry)
+    logger.info(
+        "Modification window [%s, %s): %d eligible, %d outside, %d without a modification time.",
+        window.modified_from.isoformat(),
+        window.modified_before.isoformat(),
+        len(eligible),
+        len(entries) - len(eligible) - missing,
+        missing,
+    )
+    return eligible
+
+
 def _clean_source(
     client: Rclone,
     root: Path,
@@ -260,7 +282,7 @@ def _clean_source(
     archive = ArchiveLookup(step.destination)
     earlier = UpstreamFiles(upstream)
     candidates: list[Path] = []
-    for entry in entries:
+    for entry in _within_window(step, entries):
         try:
             raw = _find_existing(client, root, step, entry, archive)
             if raw is None:
@@ -293,7 +315,8 @@ def _copy_remote(
     archive = ArchiveLookup(step.destination)
     pending = []
     upstream = client.list_files(source, step.recursive)
-    for entry in upstream:
+    # Keep the full listing for presence checks by downstream cleanup.
+    for entry in _within_window(step, upstream):
         try:
             existing = _find_existing(client, root, step, entry, archive)
             if existing is not None:
