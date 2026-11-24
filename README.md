@@ -94,6 +94,10 @@ source cleanup enabled on that step. `date_source` still controls how local fold
 are chosen. Configure Mail.ru Cloud with an app password through `photo-keeper login`.
 Photo Keeper uses rclone to verify Mail.ru checksums. [rclone Mail.ru setup](https://rclone.org/mailru/)
 
+Set `requests_per_second = 1` on an rclone copy step to limit its HTTP request rate.
+The setting applies to each rclone command for that step, including listings and cleanup,
+and takes precedence over `RCLONE_TPSLIMIT`. Download bandwidth is unaffected.
+
 ## Optional cleanup
 
 Set `delete_source = true` on the step that reads the input you want to clean up. Cleanup

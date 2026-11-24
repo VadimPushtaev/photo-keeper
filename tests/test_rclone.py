@@ -61,6 +61,26 @@ def test_listing_parses_rclone_output_and_uses_named_remote(process, tmp_path, r
     )
 
 
+def test_request_limit_applies_to_every_command_on_scoped_client(process, tmp_path):
+    config = tmp_path / "rclone.conf"
+    client = Rclone(config)
+    limited = client.with_request_limit(0.5)
+    source = "mailru:Camera Uploads"
+    mock_listing(process, file_entry())
+    entries = limited.list_files(source, True)
+    limited.download_batch(source, entries, tmp_path)
+    limited.delete_files(source, [entries[0].path])
+    client.list_files("dropbox:Camera Uploads", True)
+
+    commands = [call.args[0] for call in process.call_args_list]
+    prefix = ["rclone", "--config", str(config), "--tpslimit", "0.5", "--tpslimit-burst", "1"]
+    assert [command[:8] for command in commands[:3]] == [
+        [*prefix, operation] for operation in ("lsjson", "copy", "delete")
+    ]
+    assert commands[3][:4] == ["rclone", "--config", str(config), "lsjson"]
+    assert "--tpslimit" not in commands[3]
+
+
 @pytest.mark.parametrize(
     "hashes,expected",
     [

@@ -5,6 +5,7 @@ import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from sys import float_info
 
 from photo_keeper.layout import FIELDS, Layout
 from photo_keeper.rclone import HOLD_FOLDER
@@ -42,6 +43,7 @@ class StepConfig:
     date_source: str = "capture"
     delete_source: bool = False
     window: ModifiedWindow | None = None
+    requests_per_second: float | None = None
 
     @property
     def outputs(self) -> tuple[Layout, ...]:
@@ -190,6 +192,7 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
             "date_source",
             "delete_source",
             "window",
+            "requests_per_second",
         }:
             raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
         kind = table.get("type")
@@ -230,12 +233,8 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
         recursive, delete = table.get("recursive", True), table.get("delete_source", False)
         if not isinstance(recursive, bool) or not isinstance(delete, bool):
             raise ConfigError(f"{label} recursive and delete_source must be booleans.")
-        if (
-            delete
-            and isinstance(source, str)
-            and source != "previous"
-            and not source.partition(":")[2].strip("/")
-        ):
+        remote_source = isinstance(source, str) and source != "previous"
+        if delete and remote_source and not source.partition(":")[2].strip("/"):
             raise ConfigError(
                 f"{label} source cleanup requires a named folder, not the remote root."
             )
@@ -244,11 +243,27 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
             raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
         window = None
         if "window" in table:
-            if not isinstance(source, str) or source == "previous":
+            if not remote_source:
                 raise ConfigError(f"{label} window requires a copy step with from.rclone.")
             window = _modified_window(table["window"], label)
+        request_rate = table.get("requests_per_second")
+        if request_rate is not None:
+            if not remote_source:
+                raise ConfigError(
+                    f"{label} requests_per_second requires a copy step with from.rclone."
+                )
+            if type(request_rate) not in (int, float) or not 0 < request_rate <= float_info.max:
+                raise ConfigError(f"{label} requests_per_second must be a positive finite number.")
         step = StepConfig(
-            kind, source, destination, tuple(routes), recursive, date_source, delete, window
+            kind,
+            source,
+            destination,
+            routes=tuple(routes),
+            recursive=recursive,
+            date_source=date_source,
+            delete_source=delete,
+            window=window,
+            requests_per_second=request_rate,
         )
         if any(output.overlaps(other) for output in step.outputs for other in protected):
             raise ConfigError(f"{label} output overlaps an input or another step's output.")

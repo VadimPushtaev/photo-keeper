@@ -61,8 +61,14 @@ def _parse_file(item: object) -> RemoteFile:
 
 
 class Rclone:
-    def __init__(self, config_file: Path | None = None) -> None:
+    def __init__(
+        self, config_file: Path | None = None, *, requests_per_second: float | None = None
+    ) -> None:
         self.config_file = config_file
+        self.requests_per_second = requests_per_second
+
+    def with_request_limit(self, requests_per_second: float) -> "Rclone":
+        return Rclone(self.config_file, requests_per_second=requests_per_second)
 
     def _run(
         self, *arguments: str, inherit_output: bool = False, input_text: str | None = None
@@ -70,6 +76,8 @@ class Rclone:
         command = ["rclone"]
         if self.config_file is not None:
             command.extend(("--config", str(self.config_file)))
+        if self.requests_per_second is not None:
+            command.extend(("--tpslimit", str(self.requests_per_second), "--tpslimit-burst", "1"))
         try:
             result = subprocess.run(
                 [*command, *arguments],

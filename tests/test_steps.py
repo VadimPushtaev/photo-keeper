@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -108,6 +109,50 @@ def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_pat
     assert remote.entries
 
 
+def test_request_limit_stays_with_its_step_during_copy_and_cleanup(tmp_path, remote, monkeypatch):
+    limited = type(remote)()
+    limited.add("mailru.jpg", b"mailru photo")
+    remote.add("dropbox.jpg", b"dropbox photo")
+    with_request_limit = Mock(return_value=limited)
+    monkeypatch.setattr(remote, "with_request_limit", with_request_limit, raising=False)
+    chain = configure(
+        tmp_path,
+        COPY + 'from = { rclone = "mailru:inbox" }\nto = "ROOT/mailru"\n'
+        "requests_per_second = 1\ndelete_source = true\n"
+        + COPY
+        + 'from = { rclone = "dropbox:inbox" }\nto = "ROOT/dropbox"\ndelete_source = true\n',
+    )
+
+    result = run_chain(remote, chain)
+
+    assert (result.copied, result.source_deleted, result.failed) == (2, 2, 0)
+    with_request_limit.assert_called_once_with(1)
+    assert limited.list_calls == [("mailru:inbox", True)] * 3
+    assert remote.list_calls == [("dropbox:inbox", True)] * 2
+    assert limited.downloads == [("mailru:inbox", Path("mailru.jpg"))]
+    assert remote.downloads == [("dropbox:inbox", Path("dropbox.jpg"))]
+    assert limited.removed == [Path("mailru.jpg")]
+    assert remote.removed == [Path("dropbox.jpg")]
+
+
+@pytest.mark.parametrize("value", ["true", "0", "-0.5", '"1"', "inf", "nan", str(10**400)])
+def test_request_limit_requires_positive_finite_number(tmp_path, value):
+    with pytest.raises(ConfigError, match="requests_per_second must be a positive finite number"):
+        configure(
+            tmp_path,
+            COPY + f'from = {{ rclone = "cloud:inbox" }}\nto = "ROOT/out"\n'
+            f"requests_per_second = {value}\n",
+        )
+
+
+def test_request_limit_allows_fractional_rate(tmp_path):
+    chain = configure(
+        tmp_path,
+        COPY + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/out"\nrequests_per_second = 0.5\n',
+    )
+    assert chain.resolved_steps()[0].requests_per_second == 0.5
+
+
 def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
     remote.add("image.heic")
     chain = configure(
@@ -173,6 +218,17 @@ def test_standalone_local_sort_preview_preserves_source_when_output_does_not_exi
             "relative path",
         ),
         (COPY + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nextras = true', "unknown keys"),
+        (
+            COPY + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nrequests_per_second = 1',
+            "requests_per_second requires a copy step with from.rclone",
+        ),
+        (
+            COPY
+            + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/stage"\n'
+            + SORT
+            + 'from = "previous"\nto = "ROOT/out"\nrequests_per_second = 1',
+            "requests_per_second requires a copy step with from.rclone",
+        ),
         (
             '[[chains.steps]]\ntype = "move"\nfrom = { local = "ROOT/in" }\nto = "ROOT/out"',
             "copy.*sort",

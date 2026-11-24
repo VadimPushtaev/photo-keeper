@@ -357,33 +357,30 @@ def _copy_remote(
 class ExecutedStep:
     step: StepConfig
     source: str | tuple[Layout, ...]
+    client: Rclone
     remote_files: list[RemoteFile] | None = None
     local_copies: list[SortedCopy] | None = None
 
-    def snapshot(self, client: Rclone, *, dry_run: bool) -> list[RemoteFile]:
+    def snapshot(self, *, dry_run: bool) -> list[RemoteFile]:
         if isinstance(self.source, str):
             if dry_run and self.remote_files is not None:
                 return self.remote_files
-            return client.list_files(self.source, self.step.recursive)
-        return list(local_snapshot(client, self.source, recursive=self.step.recursive))
+            return self.client.list_files(self.source, self.step.recursive)
+        return list(local_snapshot(self.client, self.source, recursive=self.step.recursive))
 
 
-def _clean_steps(
-    client: Rclone, runs: list[ExecutedStep], result: RunResult, *, dry_run: bool
-) -> None:
+def _clean_steps(runs: list[ExecutedStep], result: RunResult, *, dry_run: bool) -> None:
     preceding: list[ExecutedStep] = []
     for run in runs:
         if run.step.delete_source:
             before = result.failed
             upstream = [
-                entry
-                for earlier in preceding
-                for entry in earlier.snapshot(client, dry_run=dry_run)
+                entry for earlier in preceding for entry in earlier.snapshot(dry_run=dry_run)
             ]
             if isinstance(run.source, str):
-                entries = run.snapshot(client, dry_run=dry_run)
+                entries = run.snapshot(dry_run=dry_run)
                 _clean_source(
-                    client,
+                    run.client,
                     run.step.destination.root,
                     run.step,
                     run.source,
@@ -394,7 +391,7 @@ def _clean_steps(
                 )
             elif run.local_copies:
                 deleted, planned, failed = clean_raw(
-                    client,
+                    run.client,
                     run.local_copies,
                     upstream,
                     dry_run=dry_run,
@@ -441,11 +438,14 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
             elif isinstance(source, Layout):
                 source = (source,)
 
-            run = ExecutedStep(step, source)
+            step_client = client
+            if step.requests_per_second is not None:
+                step_client = client.with_request_limit(step.requests_per_second)
+            run = ExecutedStep(step, source, step_client)
             if isinstance(source, str):
-                run.remote_files = _copy_remote(client, step, source, result, dry_run=dry_run)
+                run.remote_files = _copy_remote(step_client, step, source, result, dry_run=dry_run)
             else:
-                copies = process_local(client, step, source, dry_run=dry_run)
+                copies = process_local(step_client, step, source, dry_run=dry_run)
                 run.local_copies = copies.copies
                 result.failed += copies.failed
                 if step.kind == "sort":
@@ -459,5 +459,5 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
             runs.append(run)
             previous = step.outputs
 
-        _clean_steps(client, runs, result, dry_run=dry_run)
+        _clean_steps(runs, result, dry_run=dry_run)
     return result
