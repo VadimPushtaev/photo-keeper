@@ -45,6 +45,10 @@ class StepConfig:
     window: ModifiedWindow | None = None
     requests_per_second: float | None = None
 
+    def __post_init__(self) -> None:
+        if self.kind == "sort":
+            object.__setattr__(self, "kind", "organize")
+
     @property
     def outputs(self) -> tuple[Layout, ...]:
         return (self.destination, *(layout for _, layout in self.routes))
@@ -80,8 +84,8 @@ class ChainConfig:
         if not self.sort_by_month:
             return (copy,)
         month = raw.path.parent / "{month}"
-        sort = StepConfig(
-            "sort",
+        organize = StepConfig(
+            "organize",
             "previous",
             Layout(month),
             routes=tuple(
@@ -95,7 +99,7 @@ class ChainConfig:
             date_source=self.date_source,
             delete_source=self.delete.raw,
         )
-        return (copy, sort)
+        return (copy, organize)
 
 
 @dataclass(frozen=True)
@@ -196,8 +200,8 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
         }:
             raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
         kind = table.get("type")
-        if kind not in ("copy", "sort"):
-            raise ConfigError(f"{label} type must be 'copy' or 'sort'.")
+        if kind not in ("copy", "organize", "sort"):
+            raise ConfigError(f"{label} type must be 'copy' or 'organize'.")
         source_value = table.get("from")
         if source_value == "previous" and steps:
             source = "previous"
@@ -215,7 +219,7 @@ def _steps(value: object, chain_label: str) -> tuple[StepConfig, ...]:
         destination = _layout(table.get("to"), f"{label} to")
         routes_value = table.get("routes", {})
         if not isinstance(routes_value, dict) or (kind == "copy" and routes_value):
-            raise ConfigError(f"{label} routes must be a table on a sort step.")
+            raise ConfigError(f"{label} routes must be a table on an organize step.")
         routes = []
         for key, value in routes_value.items():
             if key not in {"video", "png", "jpeg_without_camera"}:

@@ -12,7 +12,7 @@ from photo_keeper.media import MediaInfo
 
 CHAIN = '[[chains]]\nname = "example"\nenabled = true\n'
 COPY = '[[chains.steps]]\ntype = "copy"\n'
-SORT = '[[chains.steps]]\ntype = "sort"\n'
+ORGANIZE = '[[chains.steps]]\ntype = "organize"\n'
 
 
 def configure(root: Path, settings: str):
@@ -33,7 +33,7 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
         tmp_path,
         COPY
         + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/{year}/Phone/__raw__"\n'
-        + SORT
+        + ORGANIZE
         + 'from = "previous"\nto = "ROOT/{year}/Phone/{month}"\n'
         '[chains.steps.routes]\nvideo = "video"\npng = "ROOT/{year}/Phone/screenshot"\n'
         'jpeg_without_camera = "ROOT/{year}/Phone/pics"\n',
@@ -74,7 +74,7 @@ def test_three_local_steps_use_checked_output_and_cleanup_in_order(tmp_path, rem
         COPY
         + 'from = { local = "ROOT/inbox" }\nto = "ROOT/staging"\n'
         + f"delete_source = {str(delete_origin).lower()}\n"
-        + SORT
+        + ORGANIZE
         + 'from = "previous"\nto = "ROOT/review"\ndelete_source = true\n'
         '[chains.steps.routes]\nvideo = "video"\n'
         + COPY
@@ -165,16 +165,17 @@ def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
     assert run_chain(remote, chain, dry_run=True).unchanged == 1
 
 
-def test_standalone_local_sort_preview_preserves_source_when_output_does_not_exist(
-    tmp_path, remote
-):
+@pytest.mark.parametrize("kind", ["organize", "sort"])
+def test_local_organize_preview_preserves_source_when_output_does_not_exist(tmp_path, remote, kind):
     origin = fixture_file(tmp_path / "inbox", "top.mov", b"video")
     fixture_file(tmp_path / "inbox", "nested/hidden.mov", b"nested video")
     chain = configure(
         tmp_path,
-        SORT + 'from = { local = "ROOT/inbox" }\nto = "ROOT/output"\nrecursive = false\n'
+        f'[[chains.steps]]\ntype = "{kind}"\n'
+        'from = { local = "ROOT/inbox" }\nto = "ROOT/output"\nrecursive = false\n'
         'delete_source = true\n[chains.steps.routes]\nvideo = "video"\n',
     )
+    assert chain.resolved_steps()[0].kind == "organize"
     result = run_chain(remote, chain, dry_run=True)
     assert (result.sort_planned, result.raw_delete_planned, result.failed) == (1, 0, 0)
     assert origin.exists() and not (tmp_path / "output").exists()
@@ -189,7 +190,7 @@ def test_standalone_local_sort_preview_preserves_source_when_output_does_not_exi
         ("steps = []", "nonempty array"),
         ("steps = [1]", "must be a table"),
         (COPY + 'from = "previous"\nto = "ROOT/out"', "previous"),
-        (SORT + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/out"', "needs"),
+        (ORGANIZE + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/out"', "needs"),
         (
             COPY + 'from = { rclone = "cloud:" }\nto = "ROOT/out"\ndelete_source = true',
             "named folder",
@@ -207,14 +208,15 @@ def test_standalone_local_sort_preview_preserves_source_when_output_does_not_exi
         (COPY + 'from = { local = "ROOT/{year}/in" }\nto = "ROOT/2025/in"', "overlaps"),
         (
             COPY + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nroutes = { video = "sub" }',
-            "sort step",
+            "organize step",
         ),
         (
-            SORT + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nroutes = { raw = "sub" }',
+            ORGANIZE + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nroutes = { raw = "sub" }',
             "unknown route",
         ),
         (
-            SORT + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nroutes = { video = "../in" }',
+            ORGANIZE
+            + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nroutes = { video = "../in" }',
             "relative path",
         ),
         (COPY + 'from = { local = "ROOT/in" }\nto = "ROOT/out"\nextras = true', "unknown keys"),
@@ -225,13 +227,13 @@ def test_standalone_local_sort_preview_preserves_source_when_output_does_not_exi
         (
             COPY
             + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/stage"\n'
-            + SORT
+            + ORGANIZE
             + 'from = "previous"\nto = "ROOT/out"\nrequests_per_second = 1',
             "requests_per_second requires a copy step with from.rclone",
         ),
         (
             '[[chains.steps]]\ntype = "move"\nfrom = { local = "ROOT/in" }\nto = "ROOT/out"',
-            "copy.*sort",
+            "copy.*organize",
         ),
         (
             'source = "cloud:folder"\n' + COPY + 'from = { local = "ROOT/in" }\nto = "ROOT/out"',

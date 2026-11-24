@@ -1,4 +1,4 @@
-"""Run ordered copy and sort steps and verify their cleanup conditions."""
+"""Run ordered copy and organize steps and verify their cleanup conditions."""
 
 import fcntl
 import logging
@@ -451,7 +451,7 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
                 copies = process_local(step_client, step, source, dry_run=dry_run)
                 run.local_copies = copies.copies
                 result.failed += copies.failed
-                if step.kind == "sort":
+                if step.kind == "organize":
                     result.sorted += copies.sorted
                     result.sort_unchanged += copies.unchanged
                     result.sort_planned += copies.planned

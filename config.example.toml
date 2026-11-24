@@ -12,7 +12,7 @@ to = "/absolute/path/to/photos/{year}/phone/__raw__"
 delete_source = false
 
 [[chains.steps]]
-type = "sort"
+type = "organize"
 from = "previous"
 to = "/absolute/path/to/photos/{year}/phone/{month}"
 delete_source = false

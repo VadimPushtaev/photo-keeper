@@ -1,4 +1,4 @@
-"""Run local copy and sort steps, and verify their inputs before cleanup."""
+"""Run local copy and organize steps, and verify their inputs before cleanup."""
 
 import logging
 import os
@@ -144,7 +144,7 @@ def process_local(
                 result.copies.append(copy)
                 result.sorted += 1
                 logger.info(
-                    "%s %s to %s", "Sorted" if step.kind == "sort" else "Copied", raw, target
+                    "%s %s to %s", "Organized" if step.kind == "organize" else "Copied", raw, target
                 )
         except (KeeperError, OSError) as exc:
             result.failed += 1

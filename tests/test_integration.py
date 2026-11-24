@@ -80,7 +80,7 @@ def test_real_local_rclone_remote_and_capture_year(tmp_path, capfd, caplog):
 
 
 @pytest.mark.skipif(not shutil.which("rclone"), reason="Requires rclone")
-def test_chain_sort_and_cleanup_with_a_real_local_rclone_remote(tmp_path, capfd):
+def test_chain_organize_and_cleanup_with_a_real_local_rclone_remote(tmp_path, capfd):
     remote = tmp_path / "remote"
     nested = remote / "Camera Uploads" / "trip"
     nested.mkdir(parents=True)
@@ -103,7 +103,7 @@ def test_chain_sort_and_cleanup_with_a_real_local_rclone_remote(tmp_path, capfd)
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "fixture:Camera Uploads" }\n'
         f"to = {json.dumps(str(archive / '{year}/phone/__raw__'))}\n"
         'date_source = "modified"\ndelete_source = true\n'
-        '[[chains.steps]]\ntype = "sort"\nfrom = "previous"\n'
+        '[[chains.steps]]\ntype = "organize"\nfrom = "previous"\n'
         f"to = {json.dumps(str(archive / '{year}/phone/{month}'))}\n"
         'date_source = "modified"\ndelete_source = true\n'
         '[chains.steps.routes]\nvideo = "video"\n',

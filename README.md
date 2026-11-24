@@ -1,6 +1,6 @@
 # Photo Keeper
 
-Photo Keeper runs ordered copy and sort steps for photos and other files. Sources can be
+Photo Keeper runs ordered copy and organize steps for photos and other files. Sources can be
 named rclone remotes, local folders, or the output of the preceding step. Each invocation
 runs one chain, so cron can manage scheduling.
 
@@ -46,7 +46,7 @@ to = "/absolute/path/to/photos/{year}/phone/__raw__"
 delete_source = false
 
 [[chains.steps]]
-type = "sort"
+type = "organize"
 from = "previous"
 to = "/absolute/path/to/photos/{year}/phone/{month}"
 delete_source = false
@@ -58,9 +58,10 @@ jpeg_without_camera = "/absolute/path/to/photos/{year}/phone/pics"
 ```
 
 Steps run in the order listed. A copy step accepts a named rclone remote, a local folder
-(`from = { local = "/absolute/path/to/inbox" }`), or `from = "previous"`. A sort step takes
+(`from = { local = "/absolute/path/to/inbox" }`), or `from = "previous"`. An organize step takes
 local input and can send file types to separate folders. `from = "previous"` reads every
-output folder of the preceding step, including files from earlier runs.
+output folder of the preceding step, including files from earlier runs. Existing configs
+with `type = "sort"` are accepted as an alias for `type = "organize"`.
 
 Destinations are absolute local folders. Use `{year}` and `{month}` as whole path
 components. The directory before the first date component must exist. A fixed destination
@@ -75,7 +76,7 @@ date or fall back to the file's modification date. Set `date_source = "modified"
 step to skip capture date lookup. The JPEG route still checks EXIF when that rule is set.
 `recursive` defaults to true. `enabled` and `delete_source` default to false.
 
-Copy and sort steps preserve the original bytes, including embedded motion in HEIC photos,
+Copy and organize steps preserve the original bytes, including embedded motion in HEIC photos,
 and the modification time. Existing files with different contents are kept and new copies
 receive a checksum suffix. Legacy chain settings are still accepted with their original
 layout. To use the new layout, replace them with explicit step tables.
@@ -91,8 +92,9 @@ window = { modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-
 Write both values as TOML datetimes with offsets. The start is inclusive, and the end is
 exclusive. Files without a modification time are skipped. The window also limits any
 source cleanup enabled on that step. `date_source` still controls how local folder names
-are chosen. Configure Mail.ru Cloud with an app password through `photo-keeper login`.
-Photo Keeper uses rclone to verify Mail.ru checksums. [rclone Mail.ru setup](https://rclone.org/mailru/)
+are chosen. For Mail.ru Cloud, you can set up a WebDAV remote in `photo-keeper login` with
+URL `https://webdav.cloud.mail.ru/`, vendor `other`, your Mail.ru email, and an app password.
+Use the configured remote name in `from.rclone`. [Mail.ru WebDAV setup](https://help.mail.ru/cloud/desktop/webdav/)
 
 Set `requests_per_second = 1` on an rclone copy step to limit its HTTP request rate.
 The setting applies to each rclone command for that step, including listings and cleanup,
@@ -101,7 +103,7 @@ and takes precedence over `RCLONE_TPSLIMIT`. Download bandwidth is unaffected.
 ## Optional cleanup
 
 Set `delete_source = true` on the step that reads the input you want to clean up. Cleanup
-runs in step order after the copy and sort phases. An input is eligible only if its
+runs in step order after the copy and organize phases. An input is eligible only if its
 output copy is verified and the file is absent from every earlier input in the chain.
 The first step has no earlier input to check. The last step's output is preserved
 because cleanup only applies to step inputs. Configuration rejects overlapping inputs
@@ -126,7 +128,7 @@ poetry run photo-keeper run example
 ```
 
 Dry runs list the remote and check existing files without downloading, writing, or deleting
-files. Cleanup previews use copies that already exist, so a dry run may show a sorting action
+files. Cleanup previews use copies that already exist, so a dry run may show an organize step
 whose result would make a later cleanup eligible during a real run.
 Capture date mode can confirm the year from an existing verified copy. For new files, the
 exact year is determined after download. Planning reads the filenames in each relevant
@@ -151,8 +153,8 @@ Photo Keeper tracks active runs in `~/.local/state/photo-keeper/locks`.
 Failed downloads are cleaned up on exit.
 An abrupt kill or power loss can leave a hidden `.photo-keeper-*` staging directory.
 
-The summary reports counts for downloads, sorting, cleanup, and their previews.
-`sorted` counts new sort outputs. `sort_unchanged` counts existing sort outputs verified
+The summary reports counts for downloads, organization, cleanup, and their previews.
+`sorted` counts new organize outputs. `sort_unchanged` counts existing organize outputs verified
 against their inputs. Exit codes are `0` for
 success, `1` for runtime or copy failures, `2` for configuration or usage errors, and `130`
 for an interrupted run. Results go to stdout and timestamped logs go to stderr.
@@ -172,5 +174,5 @@ make build
 ```
 
 The tests cover rclone arguments and output parsing, capture dates, checksum verification,
-month sorting, per-step cleanup, repeat runs, conflicts, interrupted downloads, and CLI errors.
+organization by month, per-step cleanup, repeat runs, conflicts, interrupted downloads, and CLI errors.
 Integration tests use actual rclone and ExifTool with local fixtures.
