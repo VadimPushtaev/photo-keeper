@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
 from photo_keeper.media import read_media_info
 from photo_keeper.rclone import Rclone, RemoteFile
-from photo_keeper.storage import _choose_target, _digest, _existing_size, safe_path
+from photo_keeper.storage import _choose_target, _digest, _existing_size, _link_verified, safe_path
 
 logger = logging.getLogger(__name__)
 _VIDEO_EXTENSIONS = frozenset(
@@ -96,7 +96,7 @@ def _destination(step: StepConfig, item: LocalFile, modified: float) -> tuple[La
     return output, output.render(year, month) / item.relative
 
 
-def _copy_original(client: Rclone, copy: SortedCopy, mtime_ns: int) -> None:
+def _copy_original(client: Rclone, copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
     copy.archive.parent.mkdir(parents=True, exist_ok=True)
     safe_path(copy.archive_root, copy.archive)
     with tempfile.NamedTemporaryFile(prefix=".photo-keeper-", dir=copy.archive.parent) as staged:
@@ -108,7 +108,9 @@ def _copy_original(client: Rclone, copy: SortedCopy, mtime_ns: int) -> None:
             raise KeeperError("Local input changed or the output failed verification.")
         os.utime(tmp, ns=(mtime_ns, mtime_ns))
         os.fsync(staged.fileno())
-        os.link(tmp, copy.archive)
+        return _link_verified(
+            client, copy.archive_root, copy.archive, tmp, copy.size, ("sha256", copy.digest)
+        )
 
 
 def _matches(client: Rclone, root: Path, path: Path, size: int, digest: str) -> bool:
@@ -125,23 +127,25 @@ def process_local(
             raw = item.path
             safe_path(item.layout.root, raw)
             info = raw.stat()
-            output, target = _destination(step, item, info.st_mtime)
+            output, preferred = _destination(step, item, info.st_mtime)
             digest = _digest(client, raw, "sha256")
             target, unchanged = _choose_target(
-                client, output.root, target, info.st_size, ("sha256", digest)
+                client, output.root, preferred, info.st_size, ("sha256", digest)
             )
-            copy = SortedCopy(
-                raw, item.relative, target, info.st_size, digest, item.layout.root, output.root
-            )
-            if unchanged:
-                result.copies.append(copy)
-                result.unchanged += 1
-            elif dry_run:
+            if dry_run and not unchanged:
                 result.planned += 1
                 logger.info("Would %s %s to %s", step.kind, raw, target)
+                continue
+
+            copy = SortedCopy(
+                raw, item.relative, preferred, info.st_size, digest, item.layout.root, output.root
+            )
+            if not unchanged:
+                target, unchanged = _copy_original(client, copy, info.st_mtime_ns)
+            result.copies.append(replace(copy, archive=target))
+            if unchanged:
+                result.unchanged += 1
             else:
-                _copy_original(client, copy, info.st_mtime_ns)
-                result.copies.append(copy)
                 result.sorted += 1
                 logger.info(
                     "%s %s to %s", "Organized" if step.kind == "organize" else "Copied", raw, target

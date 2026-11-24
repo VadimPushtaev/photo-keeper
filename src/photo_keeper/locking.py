@@ -8,7 +8,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import Literal, TextIO
 
 from photo_keeper.config import StepConfig
 from photo_keeper.errors import KeeperError
@@ -20,10 +20,10 @@ _RECORD_PREFIX = ".photo-keeper-run-"
 @dataclass(frozen=True)
 class PathAccess:
     path: Path  # An absolute local path or a relative rclone remote and folder.
-    write: bool
+    mode: Literal["read", "publish", "delete"]
 
     def conflicts(self, other: "PathAccess") -> bool:
-        if not (self.write or other.write):
+        if self.mode == other.mode and self.mode != "delete":
             return False
         if self.path.is_absolute() != other.path.is_absolute():
             return False
@@ -35,14 +35,20 @@ class PathAccess:
 
 
 def _accesses(steps: Sequence[StepConfig]) -> Iterator[PathAccess]:
+    previous: tuple[Layout, ...] = ()
     for step in steps:
         for output in step.outputs:
-            yield PathAccess(output.path, write=True)
+            yield PathAccess(output.path, "publish")
+        mode = "delete" if step.delete_source else "read"
         if isinstance(step.source, Layout):
-            yield PathAccess(step.source.path, write=step.delete_source)
-        elif step.source != "previous":
+            yield PathAccess(step.source.path, mode)
+        elif step.source == "previous":
+            for layout in previous:
+                yield PathAccess(layout.path, mode)
+        else:
             name, _, folder = step.source.partition(":")
-            yield PathAccess(Path(f"{name}:") / folder.lstrip("/"), write=step.delete_source)
+            yield PathAccess(Path(f"{name}:") / folder.lstrip("/"), mode)
+        previous = step.outputs
 
 
 def _lock_directory() -> Path:
@@ -68,7 +74,15 @@ def _active_runs(directory: Path) -> Iterator[tuple[str, list[PathAccess]]]:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 name, entries = json.load(lock)
-                yield name, [PathAccess(Path(path), write) for path, write in entries]
+                # A write from an older process needs exclusive access.
+                legacy_modes = {False: "read", True: "delete"}
+                yield (
+                    name,
+                    [
+                        PathAccess(Path(path), legacy_modes.get(mode, mode))
+                        for path, mode in entries
+                    ],
+                )
             else:
                 # This process exited before removing its record.
                 path.unlink(missing_ok=True)
@@ -97,6 +111,6 @@ def chain_lock(name: str, steps: Sequence[StepConfig]) -> Iterator[None]:
             )
             run.callback(Path(record.name).unlink, missing_ok=True)
             fcntl.flock(record, fcntl.LOCK_EX)
-            json.dump([name, [(str(access.path), access.write) for access in accesses]], record)
+            json.dump([name, [(str(access.path), access.mode) for access in accesses]], record)
             record.flush()
         yield

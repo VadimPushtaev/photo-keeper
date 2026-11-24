@@ -1,6 +1,7 @@
 """Validate local paths and compare copies without overwriting them."""
 
 import hashlib
+import os
 import stat
 from pathlib import Path
 
@@ -74,3 +75,20 @@ def _choose_target(
     if alternate_size is not None:
         raise KeeperError(f"Conflicting content already exists at {alternate}")
     return alternate, False
+
+
+def _link_verified(
+    client: Rclone, root: Path, preferred: Path, staged: Path, size: int, checksum: tuple[str, str]
+) -> tuple[Path, bool]:
+    """Publish atomically and recheck either filename if another publisher won the race."""
+    # A concurrent run can claim the preferred name and then the checksum-suffixed name.
+    for _ in range(3):
+        target, unchanged = _choose_target(client, root, preferred, size, checksum)
+        if unchanged:
+            return target, True
+        try:
+            os.link(staged, target)
+        except FileExistsError:
+            continue
+        return target, False
+    raise KeeperError(f"Destination kept changing while publishing: {preferred}")

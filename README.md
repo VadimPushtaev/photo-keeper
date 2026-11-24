@@ -147,8 +147,10 @@ contains different content, the new copy receives a deterministic checksum suffi
 
 With cleanup off, the operation only reads the cloud source. Local files survive deletion
 on the remote. If a raw copy is removed and the cloud file remains, a later run can download
-it again. Chains can run concurrently under the same user when their writes do not
-overlap another run's inputs or outputs. Two copies of the same chain are blocked.
+it again. Different chains can publish to the same archive under the same user.
+When both publish the same filename, matching content is reused and different content
+is saved with a checksum suffix. Cleanup holds exclusive access to its input paths.
+Two copies of the same chain are blocked.
 Photo Keeper tracks active runs in `~/.local/state/photo-keeper/locks`.
 Failed downloads are cleaned up on exit.
 An abrupt kill or power loss can leave a hidden `.photo-keeper-*` staging directory.

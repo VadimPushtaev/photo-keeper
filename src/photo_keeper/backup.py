@@ -24,7 +24,14 @@ from photo_keeper.organize import (
     process_local,
 )
 from photo_keeper.rclone import Rclone, RemoteFile
-from photo_keeper.storage import _alternate, _choose_target, _digest, _existing_size, safe_path
+from photo_keeper.storage import (
+    _alternate,
+    _choose_target,
+    _digest,
+    _existing_size,
+    _link_verified,
+    safe_path,
+)
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 16
@@ -157,8 +164,8 @@ def _publish_file(
     elif _digest(client, staged, checksum[0]) != checksum[1]:
         raise KeeperError("Download failed checksum verification.")
 
-    target = _target(step, entry, staged)
-    target, unchanged = _choose_target(client, root, target, size, checksum)
+    preferred = _target(step, entry, staged)
+    target, unchanged = _choose_target(client, root, preferred, size, checksum)
     if not unchanged:
         target.parent.mkdir(parents=True, exist_ok=True)
         safe_path(root, target)
@@ -169,7 +176,7 @@ def _publish_file(
             os.utime(staged, (modified.timestamp(), modified.timestamp()))
         with staged.open("rb") as file:
             os.fsync(file.fileno())
-        os.link(staged, target)  # Fails if the target appeared concurrently.
+        target, unchanged = _link_verified(client, root, preferred, staged, size, checksum)
     return target, unchanged, size
 
 

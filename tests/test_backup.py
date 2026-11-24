@@ -1,8 +1,12 @@
+import fcntl
 import hashlib
+import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock
 
 import pytest
@@ -200,17 +204,32 @@ def test_interruption_cleans_up_and_releases_lock(remote, chain):
         pass
 
 
-def test_publish_never_overwrites_a_concurrently_created_file(remote, chain, monkeypatch):
-    remote.add()
+@pytest.mark.parametrize("same_content", [True, False])
+def test_remote_publish_verifies_a_concurrently_created_file(
+    remote, chain, monkeypatch, same_content
+):
+    data = b"photo contents"
+    competing = data if same_content else b"other contents"
+    entry = remote.add(data=data)
+    target = target_path(chain)
     real_link = os.link
 
     def competing_link(source, destination):
-        Path(destination).write_bytes(b"someone else's file")
+        if destination == target:
+            target.write_bytes(competing)
         real_link(source, destination)
 
-    monkeypatch.setattr(backup.os, "link", competing_link)
-    assert run_chain(remote, chain).failed == 1
-    assert target_path(chain).read_bytes() == b"someone else's file"
+    monkeypatch.setattr(os, "link", competing_link)
+    result = run_chain(remote, chain)
+    assert (result.copied, result.unchanged, result.failed) == (
+        int(not same_content),
+        int(same_content),
+        0,
+    )
+    assert target.read_bytes() == competing
+    if not same_content:
+        digest = entry.checksum[1]
+        assert target.with_name(f"photo--{digest}.jpg").read_bytes() == data
     assert_no_staging(chain)
 
 
@@ -287,6 +306,56 @@ def test_disjoint_chains_can_copy_at_the_same_time(remote, chain, monkeypatch):
     assert target_path(mailru, name="mailru.jpg").is_file()
 
 
+@pytest.mark.parametrize("same_content", [True, False])
+def test_chains_can_organize_the_same_filename_concurrently(
+    remote, chain, monkeypatch, same_content
+):
+    dropbox = replace(
+        chain,
+        name="dropbox",
+        sort_by_month=True,
+        date_source="modified",
+        delete=DeletionConfig(source=True, raw=True),
+    )
+    mailru = replace(
+        dropbox,
+        name="mailru",
+        source="mailru:Camera Uploads",
+        subdirectory="phone/__raw_mailru__",
+    )
+    first = b"photo contents"
+    second = first if same_content else b"other contents"
+    remote.add("photo.heic", data=first)
+    mailru_remote = type(remote)()
+    mailru_remote.add("photo.heic", data=second)
+    shared = chain.destination / "2025/phone/06/photo.heic"
+    ready = Barrier(2)
+    real_link = os.link
+
+    def simultaneous_link(source, destination):
+        if destination == shared:
+            ready.wait(timeout=5)
+        real_link(source, destination)
+
+    monkeypatch.setattr(os, "link", simultaneous_link)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [
+            pool.submit(run_chain, client, config)
+            for client, config in ((remote, dropbox), (mailru_remote, mailru))
+        ]
+        results = [job.result(timeout=10) for job in jobs]
+
+    assert all(result.failed == 0 and result.raw_deleted == 1 for result in results)
+    assert sum(result.sorted for result in results) == (1 if same_content else 2)
+    assert sum(result.sort_unchanged for result in results) == int(same_content)
+    files = list(shared.parent.glob("*.heic"))
+    assert len(files) == (1 if same_content else 2)
+    assert {file.read_bytes() for file in files} == {first, second}
+    if not same_content:
+        alternate = next(file for file in files if file != shared)
+        assert alternate.name == f"photo--{hashlib.sha256(alternate.read_bytes()).hexdigest()}.heic"
+
+
 def test_same_chain_is_rejected_and_dry_run_is_allowed(remote, chain):
     remote.add()
     with chain_lock(chain.name, chain.resolved_steps()):
@@ -298,7 +367,7 @@ def test_same_chain_is_rejected_and_dry_run_is_allowed(remote, chain):
 
 
 @pytest.mark.parametrize("extra_slash", [False, True])
-def test_overlapping_dated_and_fixed_outputs_are_rejected(remote, chain, extra_slash):
+def test_deleting_a_folder_inside_an_active_output_is_rejected(remote, chain, extra_slash):
     nested = chain.destination / "2025" / chain.subdirectory
     nested.mkdir(parents=True)
     if extra_slash:
@@ -306,11 +375,41 @@ def test_overlapping_dated_and_fixed_outputs_are_rejected(remote, chain, extra_s
     other = replace(
         chain,
         name="fixed",
-        steps=(StepConfig("copy", "other:inbox", Layout(nested / "subfolder")),),
+        steps=(
+            StepConfig(
+                "copy",
+                Layout(nested / "subfolder"),
+                Layout(chain.destination / "fixed"),
+                delete_source=True,
+            ),
+        ),
     )
     with chain_lock(chain.name, chain.resolved_steps()):
         with pytest.raises(KeeperError, match="using an overlapping path"):
             run_chain(remote, other)
+    assert not remote.list_calls
+
+
+def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(remote, chain):
+    cleaning = replace(chain, sort_by_month=True, delete=DeletionConfig(raw=True))
+    writer = replace(chain, name="writer", source="other:inbox")
+    with chain_lock(cleaning.name, cleaning.resolved_steps()):
+        with pytest.raises(KeeperError, match="using an overlapping path"):
+            run_chain(remote, writer)
+    assert not remote.list_calls
+
+
+def test_active_legacy_writes_still_require_exclusive_access(remote, chain, tmp_path):
+    directory = tmp_path / "locks"
+    directory.mkdir()
+    earlier = directory / ".photo-keeper-run-legacy"
+    output = chain.resolved_steps()[0].destination.path
+    with earlier.open("w", encoding="utf-8") as record:
+        fcntl.flock(record, fcntl.LOCK_EX)
+        json.dump(["legacy", [[str(output), True]]], record)
+        record.flush()
+        with pytest.raises(KeeperError, match="Chain 'legacy' is using an overlapping path"):
+            run_chain(remote, chain)
     assert not remote.list_calls
 
 
