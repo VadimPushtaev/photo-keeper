@@ -9,7 +9,10 @@ import pytest
 
 from photo_keeper import backup
 from photo_keeper.backup import destination_lock, run_chain
+from photo_keeper.config import DeletionConfig, StepConfig
 from photo_keeper.errors import KeeperError
+from photo_keeper.layout import Layout
+from photo_keeper.locking import chain_lock
 
 from .conftest import reference_hash
 
@@ -261,6 +264,89 @@ def test_concurrent_runs_are_rejected_before_listing(remote, chain):
         run_chain(remote, chain)
     assert not remote.list_calls
     assert run_chain(remote, chain).failed == 0
+
+
+def test_disjoint_chains_can_copy_at_the_same_time(remote, chain, monkeypatch):
+    dropbox = replace(chain, name="dropbox", sort_by_month=True, date_source="modified")
+    mailru = replace(
+        chain, name="mailru", source="mailru:Camera Uploads", subdirectory="phone/__raw_mailru__"
+    )
+    remote.add("dropbox.jpg")
+    mailru_remote = type(remote)()
+    mailru_remote.add("mailru.jpg")
+    original_list = remote.list_files
+
+    def list_while_mailru_runs(source, recursive):
+        assert run_chain(mailru_remote, mailru).copied == 1
+        return original_list(source, recursive)
+
+    monkeypatch.setattr(remote, "list_files", list_while_mailru_runs)
+    result = run_chain(remote, dropbox)
+    assert (result.copied, result.sorted, result.failed) == (1, 1, 0)
+    assert target_path(dropbox, name="dropbox.jpg").is_file()
+    assert target_path(mailru, name="mailru.jpg").is_file()
+
+
+def test_same_chain_is_rejected_and_dry_run_is_allowed(remote, chain):
+    remote.add()
+    with chain_lock(chain.name, chain.resolved_steps()):
+        with pytest.raises(KeeperError, match="already running"):
+            run_chain(remote, chain)
+        assert not remote.list_calls
+        assert run_chain(remote, chain, dry_run=True).planned == 1
+    assert run_chain(remote, chain).copied == 1
+
+
+@pytest.mark.parametrize("extra_slash", [False, True])
+def test_overlapping_dated_and_fixed_outputs_are_rejected(remote, chain, extra_slash):
+    nested = chain.destination / "2025" / chain.subdirectory
+    nested.mkdir(parents=True)
+    if extra_slash:
+        nested = Path(f"/{nested}")
+    other = replace(
+        chain,
+        name="fixed",
+        steps=(StepConfig("copy", "other:inbox", Layout(nested / "subfolder")),),
+    )
+    with chain_lock(chain.name, chain.resolved_steps()):
+        with pytest.raises(KeeperError, match="using an overlapping path"):
+            run_chain(remote, other)
+    assert not remote.list_calls
+
+
+def test_local_input_cannot_be_read_while_another_chain_writes_it(remote, chain):
+    output = chain.destination / "review"
+    other = replace(
+        chain,
+        name="local",
+        steps=(StepConfig("copy", Layout(target_path(chain).parent), Layout(output)),),
+    )
+    with chain_lock(chain.name, chain.resolved_steps()):
+        with pytest.raises(KeeperError, match="using an overlapping path"):
+            run_chain(remote, other)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("delete,conflicts", [(True, True), (False, False)])
+def test_shared_remote_folder_conflicts_only_with_cleanup(remote, chain, delete, conflicts):
+    other = replace(chain, name="second", subdirectory="second", source="cloud:/Camera Uploads/sub")
+    first = replace(chain, delete=DeletionConfig(source=delete))
+    with chain_lock(first.name, first.resolved_steps()):
+        if conflicts:
+            with pytest.raises(KeeperError, match="using an overlapping path"):
+                run_chain(remote, other)
+            assert not remote.list_calls
+        else:
+            assert run_chain(remote, other).failed == 0
+
+
+def test_abandoned_chain_lock_is_reclaimed(remote, chain, tmp_path):
+    directory = tmp_path / "locks"
+    directory.mkdir()
+    abandoned = directory / ".photo-keeper-run-abandoned"
+    abandoned.write_text("incomplete record")
+    assert run_chain(remote, chain).failed == 0
+    assert not list(directory.glob(".photo-keeper-run-*"))
 
 
 def test_lock_symlink_is_not_followed(remote, chain, tmp_path):

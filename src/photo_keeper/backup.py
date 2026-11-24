@@ -14,6 +14,7 @@ from pathlib import Path
 from photo_keeper.config import ChainConfig, StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
+from photo_keeper.locking import chain_lock
 from photo_keeper.media import capture_year, read_media_info
 from photo_keeper.organize import (
     SortedCopy,
@@ -58,12 +59,13 @@ def _format_size(size: int) -> str:
 
 
 @contextmanager
-def destination_lock(root: Path) -> Iterator[None]:
-    """Use a persistent lock inode, released by the OS even if a process crashes."""
+def destination_lock(root: Path, *, shared: bool = False) -> Iterator[None]:
+    """Coordinate with releases that hold an exclusive lock on the archive root."""
     fd = os.open(root / ".photo-keeper.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+            fcntl.flock(lock, operation | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise KeeperError(f"Another copy run is using {root}.") from exc
         try:
@@ -424,7 +426,8 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
     with ExitStack() as locks:
         if not dry_run:
             for root in sorted(roots):
-                locks.enter_context(destination_lock(root))
+                locks.enter_context(destination_lock(root, shared=True))
+            locks.enter_context(chain_lock(chain.name, steps))
 
         runs = []
         previous: tuple[Layout, ...] = ()

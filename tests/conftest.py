@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper import backup
+from photo_keeper import backup, locking
 from photo_keeper.config import ChainConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.rclone import RemoteFile
@@ -13,6 +13,11 @@ from photo_keeper.rclone import RemoteFile
 def reference_hash(data: bytes) -> str:
     blocks = [hashlib.sha256(data[i : i + 4194304]).digest() for i in range(0, len(data), 4194304)]
     return hashlib.sha256(b"".join(blocks)).hexdigest()
+
+
+@pytest.fixture(autouse=True)
+def isolate_chain_locks(monkeypatch, tmp_path):
+    monkeypatch.setattr(locking, "_lock_directory", lambda: tmp_path / "locks")
 
 
 class FakeRclone:

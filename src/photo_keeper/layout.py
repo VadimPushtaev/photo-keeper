@@ -47,7 +47,7 @@ class Layout:
     def overlaps(self, other: "Layout") -> bool:
         # Sharing an ancestor matters even on case-insensitive destination drives.
         for a, b in zip(self.path.parts, other.path.parts, strict=False):
-            if a.casefold() == b.casefold():
+            if a.rstrip("/").casefold() == b.rstrip("/").casefold():
                 continue
             if a in FIELDS and b in FIELDS:
                 return False  # Years have four digits, months have two.
