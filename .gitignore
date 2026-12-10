@@ -19,3 +19,9 @@ dist/
 /data/
 /logs/
 *.log
+
+# Lean build products and the locally built Python extension
+/.lake/
+/lake-manifest.json
+/src/photo_keeper/*.so
+/src/photo_keeper/_lean_runtime/
