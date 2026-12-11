@@ -1,0 +1,11 @@
+name = "PhotoKeeper"
+defaultTargets = ["PhotoKeeper"]
+
+[[lean_lib]]
+name = "LeanPyFFI"
+srcDir = "vendor/lean.py"
+roots = ["LeanPy.TypeRepr", "LeanPy.Registry", "LeanPy.Attr", "LeanPy.Export", "LeanPy.Python"]
+
+[[lean_lib]]
+name = "PhotoKeeper"
+srcDir = "lean"

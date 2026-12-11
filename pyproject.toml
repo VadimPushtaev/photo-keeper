@@ -12,7 +12,19 @@ photo-keeper = "photo_keeper.cli:main"
 [tool.poetry]
 packages = [{ include = "photo_keeper", from = "src" }]
 
+include = [
+    { path = "lean/**/*.lean", format = "sdist" },
+    { path = "lean-toolchain", format = "sdist" },
+    { path = "lakefile.toml", format = "sdist" },
+    { path = "vendor/lean.py/LeanPy", format = "sdist" },
+    { path = "vendor/lean.py/lean_py", format = "sdist" },
+    { path = "vendor/lean.py/LICENSE", format = "sdist" },
+    { path = "src/photo_keeper/_lean_runtime/*", format = "wheel" },
+]
+exclude = ["src/photo_keeper/_lean_runtime"]
+
 [tool.poetry.group.dev.dependencies]
+pycparser = ">=3.0,<4"
 pytest = ">=8.4,<10"
 ruff = ">=0.15,<0.17"
 pytest-cov = ">=6,<8"
@@ -24,10 +36,11 @@ addopts = "--import-mode=importlib"
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+extend-exclude = ["vendor", "src/photo_keeper/_lean_runtime"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [build-system]
-requires = ["poetry-core>=2.0,<3.0"]
+requires = ["poetry-core>=2.0,<3.0", "pycparser>=3.0,<4"]
 build-backend = "poetry.core.masonry.api"

@@ -1,0 +1,3 @@
+[submodule "vendor/lean.py"]
+	path = vendor/lean.py
+	url = https://github.com/BasisResearch/lean.py.git

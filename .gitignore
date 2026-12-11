@@ -19,3 +19,8 @@ dist/
 /data/
 /logs/
 *.log
+
+# Lake, the linked native library, and the bundled lean.py runtime
+/.lake/
+/lake-manifest.json
+/src/photo_keeper/_lean_runtime/
