@@ -12,11 +12,16 @@ photo-keeper = "photo_keeper.cli:main"
 [tool.poetry]
 packages = [{ include = "photo_keeper", from = "src" }]
 
+build = "build.py"
 include = [
     { path = "lean/**/*.lean", format = "sdist" },
+    { path = "native/layout.i", format = "sdist" },
     { path = "lean-toolchain", format = "sdist" },
     { path = "lakefile.lean", format = "sdist" },
+    { path = "src/photo_keeper/_layout*.so", format = "wheel" },
+    { path = "src/photo_keeper/_lean_runtime/*", format = "wheel" },
 ]
+exclude = ["src/photo_keeper/*.so", "src/photo_keeper/_lean_runtime/*"]
 
 [tool.poetry.group.dev.dependencies]
 swig = ">=4.5,<5"

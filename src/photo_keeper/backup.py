@@ -105,7 +105,7 @@ class ArchiveLookup:
 
     def __init__(self, layout: Layout):
         self.root = layout.root
-        self.folders = list(layout.folders())
+        self.folders = layout.folders()
         self._names: dict[Path, set[str]] = {}
 
     def contains(self, path: Path) -> bool:
