@@ -1,0 +1,21 @@
+name = "PhotoKeeper"
+defaultTargets = ["PhotoKeeper"]
+testDriver = "folderRuntimeTests"
+
+[[lean_lib]]
+name = "LeanPyFFI"
+srcDir = "vendor/lean.py"
+roots = ["LeanPy.TypeRepr", "LeanPy.Registry", "LeanPy.Attr", "LeanPy.Export", "LeanPy.Python"]
+
+[[lean_lib]]
+name = "PhotoKeeper"
+srcDir = "lean"
+
+[[lean_lib]]
+name = "LayoutChecks"
+srcDir = "lean"
+
+[[lean_exe]]
+name = "folderRuntimeTests"
+root = "PhotoKeeper.Layout.Folders.RuntimeTests"
+srcDir = "lean"
