@@ -8,6 +8,10 @@ runs one chain, so cron can manage scheduling.
 
 Use Python 3.12+, Poetry 2.x, and rclone on Linux or WSL. Capture date mode also needs
 [ExifTool](https://exiftool.org/) on PATH (`libimage-exiftool-perl` on Ubuntu).
+Building the Layout extension from source requires C and C++ compilers, Python development
+headers, and [Elan](https://lean-lang.org/lean4/doc/setup.html) on PATH. Poetry installs SWIG.
+See [LEAN.md](LEAN.md) for the binding and proof conventions.
+
 The destination root must exist on a filesystem that supports file locks and hard links.
 
 ```bash

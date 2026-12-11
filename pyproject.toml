@@ -12,7 +12,19 @@ photo-keeper = "photo_keeper.cli:main"
 [tool.poetry]
 packages = [{ include = "photo_keeper", from = "src" }]
 
+build = "build.py"
+include = [
+    { path = "lean/**/*.lean", format = "sdist" },
+    { path = "native/layout.i", format = "sdist" },
+    { path = "lean-toolchain", format = "sdist" },
+    { path = "lakefile.lean", format = "sdist" },
+    { path = "src/photo_keeper/_layout*.so", format = "wheel" },
+    { path = "src/photo_keeper/_lean_runtime/*", format = "wheel" },
+]
+exclude = ["src/photo_keeper/*.so", "src/photo_keeper/_lean_runtime/*"]
+
 [tool.poetry.group.dev.dependencies]
+swig = ">=4.5,<5"
 pytest = ">=8.4,<10"
 ruff = ">=0.15,<0.17"
 pytest-cov = ">=6,<8"
@@ -29,5 +41,5 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B"]
 
 [build-system]
-requires = ["poetry-core>=2.0,<3.0"]
+requires = ["poetry-core>=2.0,<3.0", "swig>=4.5,<5"]
 build-backend = "poetry.core.masonry.api"
