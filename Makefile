@@ -14,6 +14,9 @@ format:
 	poetry run ruff format .
 
 test:
+	lake build LayoutChecks
+	lake test
+	poetry run python build.py
 	poetry run pytest --cov=photo_keeper --cov-branch --cov-report=term-missing --cov-fail-under=95
 
 build:

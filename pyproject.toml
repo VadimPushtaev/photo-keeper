@@ -11,6 +11,7 @@ photo-keeper = "photo_keeper.cli:main"
 
 [tool.poetry]
 packages = [{ include = "photo_keeper", from = "src" }]
+build = "build.py"
 
 include = [
     { path = "lean/**/*.lean", format = "sdist" },
@@ -32,6 +33,9 @@ pytest-cov = ">=6,<8"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+
+[tool.coverage.run]
+omit = ["*/photo_keeper/_lean_runtime/*"]
 
 [tool.ruff]
 target-version = "py312"

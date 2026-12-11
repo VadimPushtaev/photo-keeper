@@ -501,14 +501,22 @@ def test_dry_run_scans_each_relevant_folder_once(remote, chain, monkeypatch):
     archive.mkdir(parents=True)
     (archive / "one.jpg").write_bytes(b"photo contents")
     real_scandir = os.scandir
-    scan = Mock(side_effect=real_scandir)
+    scanned = []
+
+    def scan(path):
+        # Layout opens its directory without following symlinks and passes its descriptor.
+        scanned.append(os.fstat(path) if isinstance(path, int) else os.stat(path))
+        return real_scandir(path)
+
     real_stat = backup._existing_size
     check_size = Mock(side_effect=real_stat)
     monkeypatch.setattr(backup.os, "scandir", scan)
     monkeypatch.setattr(backup, "_existing_size", check_size)
     result = run_chain(remote, chain, dry_run=True)
     assert (result.unchanged, result.planned) == (1, 2)
-    assert [call.args[0] for call in scan.call_args_list] == [chain.destination, archive]
+    assert len(scanned) == 2
+    assert os.path.samestat(scanned[0], chain.destination.stat())
+    assert os.path.samestat(scanned[1], archive.stat())
     check_size.assert_called_once_with(archive / "one.jpg")
     assert not remote.batches
 
