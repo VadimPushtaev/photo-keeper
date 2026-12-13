@@ -30,7 +30,7 @@ theorem complete_directory_appends_one_folder (fs : FileSystem) (root : Name)
     (relative : List Name) (dates : Dates) (found : Array Folder)
     (h : fs.kind (relative.foldl joinPart root) = pure .directory) :
     collectFolders fs root [] relative dates found =
-      pure (found.push ⟨relative.foldl joinPart root, dates⟩) := by
+      pure (found.push ⟨relative.foldl joinPart root, dates.year, dates.month⟩) := by
   simp [collectFolders, h]
 
 theorem complete_non_directory_is_skipped (fs : FileSystem) (root : Name)

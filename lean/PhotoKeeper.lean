@@ -17,7 +17,7 @@ private def bytes (s : List Nat) : ByteArray := ⟨s.toArray.map Nat.toUInt8⟩
 @[python "layout_fields"] def fields (l : Layout) : List String :=
   l.fields.map String.fromUTF8!
 
-private def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
+@[python "path_bytes"] def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
   LeanPy.Python.init ()
   LeanPy.Python.Py.ofBytes path
 
@@ -30,7 +30,9 @@ private def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
 @[python "layout_overlaps"] def overlaps (layout other : Layout) : UInt8 :=
   (layout.overlaps other).toUInt8
 
-@[python "layout_folders"] def folders (l : Layout) : IO LeanPy.Python.Py :=
+derive_python Layout.Folder
+
+@[python "layout_folders"] def folders (l : Layout) : IO (Array Layout.Folder × Option LeanPy.Python.Py) :=
   Layout.foldersPy l
 
 end PhotoKeeper.Bindings

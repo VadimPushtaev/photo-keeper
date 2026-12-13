@@ -48,6 +48,33 @@ def test_folder_list_preserves_base_and_skips_symlinks_on_another_thread(tmp_pat
     assert Layout(layout.path.with_name("raw-link"), base=tmp_path).folders() == []
 
 
+def test_folder_record_from_lean_preserves_python_value_api(tmp_path):
+    layout = Layout(tmp_path / "{month}")
+    (tmp_path / "07").mkdir()
+    (row,) = layout.folders()
+    assert type(row) is Folder
+    assert row == Folder(path=tmp_path / "07", month=7)
+    assert row.year is None and isinstance(row.path, Path)
+    assert replace(row, month=None) == Folder(tmp_path / "07")
+    assert pickle.loads(pickle.dumps(row)) == row
+    assert {row: True}[Folder(tmp_path / "07", month=7)]
+    with pytest.raises(FrozenInstanceError):
+        row.year = 2026
+
+
+def test_old_folder_dataclass_pickle_loads_as_lean_record():
+    # Saved by the handwritten photo_keeper.layout.Folder before this migration.
+    legacy = (
+        b"ccopy_reg\n_reconstructor\np0\n(cphoto_keeper.layout\nFolder\np1\n"
+        b"c__builtin__\nobject\np2\nNtp3\nRp4\n(dp5\nVpath\np6\n"
+        b"cpathlib\nPosixPath\np7\n(Varchive\np8\ntp9\nRp10\nsVyear\np11\n"
+        b"I2025\nsVmonth\np12\nNsb."
+    )
+    restored = pickle.loads(legacy)
+    assert type(restored) is Folder
+    assert restored == Folder(Path("archive"), 2025)
+
+
 def test_folder_search_returns_all_matches_after_a_long_literal_prefix(tmp_path):
     parent = tmp_path.joinpath(*(["x"] * 97))
     (parent / "2024").mkdir(parents=True)

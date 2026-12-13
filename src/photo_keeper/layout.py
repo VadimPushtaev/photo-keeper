@@ -31,11 +31,11 @@ def _decimal(value: int) -> str:
     return str(index(value))
 
 
-@dataclass(frozen=True)
-class Folder:
-    path: Path
-    year: int | None = None
-    month: int | None = None
+def _folder_path(name) -> Path:
+    return _path(_lib.path_bytes(name))
+
+
+Folder = _lib.record_class("PhotoKeeper.Layout.Folder", decode={"path": _folder_path})
 
 
 @dataclass(frozen=True)
@@ -50,17 +50,17 @@ class Layout(
 ):
     def folders(self) -> list[Folder]:
         try:
-            reply = super().folders()
-        except LeanPyCallbackError as error:
+            rows, error = super().folders()
+        except LeanPyCallbackError as exc:
             # SIGINT can arrive as lean.py enters Python, before the filesystem callback runs.
-            if error.python_type == "KeyboardInterrupt":
-                raise KeyboardInterrupt(error.python_message) from error
+            if exc.python_type == "KeyboardInterrupt":
+                raise KeyboardInterrupt(exc.python_message) from exc
             raise
-        if isinstance(reply, BaseException):
-            raise reply
-        match json.loads(reply):
-            case list() as rows:
-                return [Folder(_path(row["path"]), **row["dates"]) for row in rows]
+        if error is None:
+            return rows
+        if isinstance(error, BaseException):
+            raise error
+        match json.loads(error):
             case {"os": {"number": number, "path": path}}:
                 raise OSError(number, os.strerror(number), str(_path(path)))
             case {"symlink": {"path": path}}:
