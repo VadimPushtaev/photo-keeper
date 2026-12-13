@@ -17,11 +17,11 @@ from photo_keeper.layout import Layout
 from photo_keeper.locking import chain_lock
 from photo_keeper.media import capture_year, read_media_info
 from photo_keeper.organize import (
+    LocalStepProcessor,
     SortedCopy,
     UpstreamFiles,
     clean_raw,
     local_snapshot,
-    process_local,
 )
 from photo_keeper.rclone import Rclone, RemoteFile
 from photo_keeper.storage import (
@@ -455,7 +455,8 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
             if isinstance(source, str):
                 run.remote_files = _copy_remote(step_client, step, source, result, dry_run=dry_run)
             else:
-                copies = process_local(step_client, step, source, dry_run=dry_run)
+                processor = LocalStepProcessor(step_client, step)
+                copies = processor.run(source, dry_run=dry_run)
                 run.local_copies = copies.copies
                 result.failed += copies.failed
                 if step.kind == "organize":

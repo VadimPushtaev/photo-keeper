@@ -76,84 +76,105 @@ def _ignore_missing(exc: OSError) -> None:
         raise exc
 
 
-def _destination(step: StepConfig, item: LocalFile, modified: float) -> tuple[Layout, Path]:
-    extension = item.path.suffix.lower()
-    routes = dict(step.routes)
-    inspect_camera = extension in {".jpg", ".jpeg"} and "jpeg_without_camera" in routes
-    inspect_date = step.date_source == "capture" and any(layout.fields for layout in step.outputs)
-    media = read_media_info(item.path) if inspect_camera or inspect_date else None
-    captured = media.capture_date if media and inspect_date else None
-    stamp = captured or datetime.fromtimestamp(modified, UTC)
-    output = step.destination
-    if extension in _VIDEO_EXTENSIONS:
-        output = routes.get("video", output)
-    elif extension == ".png":
-        output = routes.get("png", output)
-    elif inspect_camera and media is not None and not media.has_camera:
-        output = routes["jpeg_without_camera"]
-    year = item.folder.year if item.folder.year is not None else stamp.year
-    month = item.folder.month if item.folder.month is not None else stamp.month
-    return output, output.render(year, month) / item.relative
-
-
-def _copy_original(client: Rclone, copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
-    copy.archive.parent.mkdir(parents=True, exist_ok=True)
-    safe_path(copy.archive_root, copy.archive)
-    with tempfile.NamedTemporaryFile(prefix=".photo-keeper-", dir=copy.archive.parent) as staged:
-        tmp = Path(staged.name)
-        with copy.raw.open("rb") as source:
-            shutil.copyfileobj(source, staged, length=1024 * 1024)
-        staged.flush()
-        if not _matches(client, copy.archive_root, tmp, copy.size, copy.digest):
-            raise KeeperError("Local input changed or the output failed verification.")
-        os.utime(tmp, ns=(mtime_ns, mtime_ns))
-        os.fsync(staged.fileno())
-        return _link_verified(
-            client, copy.archive_root, copy.archive, tmp, copy.size, ("sha256", copy.digest)
-        )
-
-
 def _matches(client: Rclone, root: Path, path: Path, size: int, digest: str) -> bool:
     safe_path(root, path)
     return _existing_size(path) == size and _digest(client, path, "sha256") == digest
 
 
-def process_local(
-    client: Rclone, step: StepConfig, sources: Sequence[Layout], *, dry_run: bool
-) -> SortResult:
-    result = SortResult(copies=[])
-    for item in local_files(sources, recursive=step.recursive):
-        try:
-            raw = item.path
-            safe_path(item.layout.root, raw)
-            info = raw.stat()
-            output, preferred = _destination(step, item, info.st_mtime)
-            digest = _digest(client, raw, "sha256")
-            target, unchanged = _choose_target(
-                client, output.root, preferred, info.st_size, ("sha256", digest)
-            )
-            if dry_run and not unchanged:
-                result.planned += 1
-                logger.info("Would %s %s to %s", step.kind, raw, target)
-                continue
+class LocalStepProcessor:
+    """Copy or organize local files according to one configured step."""
 
-            copy = SortedCopy(
-                raw, item.relative, preferred, info.st_size, digest, item.layout.root, output.root
-            )
-            if not unchanged:
-                target, unchanged = _copy_original(client, copy, info.st_mtime_ns)
-            result.copies.append(replace(copy, archive=target))
-            if unchanged:
-                result.unchanged += 1
-            else:
-                result.sorted += 1
-                logger.info(
-                    "%s %s to %s", "Organized" if step.kind == "organize" else "Copied", raw, target
+    def __init__(self, client: Rclone, step: StepConfig):
+        self.client = client
+        self.step = step
+
+    def run(self, sources: Sequence[Layout], *, dry_run: bool) -> SortResult:
+        result = SortResult(copies=[])
+        for item in local_files(sources, recursive=self.step.recursive):
+            try:
+                raw = item.path
+                safe_path(item.layout.root, raw)
+                info = raw.stat()
+                output, preferred = self._destination(item, info.st_mtime)
+                digest = _digest(self.client, raw, "sha256")
+                target, unchanged = _choose_target(
+                    self.client, output.root, preferred, info.st_size, ("sha256", digest)
                 )
-        except (KeeperError, OSError) as exc:
-            result.failed += 1
-            logger.error("Cannot %s %s: %s", step.kind, item.path, exc)
-    return result
+                if dry_run and not unchanged:
+                    result.planned += 1
+                    logger.info("Would %s %s to %s", self.step.kind, raw, target)
+                    continue
+
+                copy = SortedCopy(
+                    raw,
+                    item.relative,
+                    preferred,
+                    info.st_size,
+                    digest,
+                    item.layout.root,
+                    output.root,
+                )
+                if not unchanged:
+                    target, unchanged = self._copy_original(copy, info.st_mtime_ns)
+                result.copies.append(replace(copy, archive=target))
+                if unchanged:
+                    result.unchanged += 1
+                else:
+                    result.sorted += 1
+                    logger.info(
+                        "%s %s to %s",
+                        "Organized" if self.step.kind == "organize" else "Copied",
+                        raw,
+                        target,
+                    )
+            except (KeeperError, OSError) as exc:
+                result.failed += 1
+                logger.error("Cannot %s %s: %s", self.step.kind, item.path, exc)
+        return result
+
+    def _destination(self, item: LocalFile, modified: float) -> tuple[Layout, Path]:
+        extension = item.path.suffix.lower()
+        routes = dict(self.step.routes)
+        inspect_camera = extension in {".jpg", ".jpeg"} and "jpeg_without_camera" in routes
+        inspect_date = self.step.date_source == "capture" and any(
+            layout.fields for layout in self.step.outputs
+        )
+        media = read_media_info(item.path) if inspect_camera or inspect_date else None
+        captured = media.capture_date if media and inspect_date else None
+        stamp = captured or datetime.fromtimestamp(modified, UTC)
+        output = self.step.destination
+        if extension in _VIDEO_EXTENSIONS:
+            output = routes.get("video", output)
+        elif extension == ".png":
+            output = routes.get("png", output)
+        elif inspect_camera and media is not None and not media.has_camera:
+            output = routes["jpeg_without_camera"]
+        year = item.folder.year if item.folder.year is not None else stamp.year
+        month = item.folder.month if item.folder.month is not None else stamp.month
+        return output, output.render(year, month) / item.relative
+
+    def _copy_original(self, copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
+        copy.archive.parent.mkdir(parents=True, exist_ok=True)
+        safe_path(copy.archive_root, copy.archive)
+        with tempfile.NamedTemporaryFile(
+            prefix=".photo-keeper-", dir=copy.archive.parent
+        ) as staged:
+            tmp = Path(staged.name)
+            with copy.raw.open("rb") as source:
+                shutil.copyfileobj(source, staged, length=1024 * 1024)
+            staged.flush()
+            if not _matches(self.client, copy.archive_root, tmp, copy.size, copy.digest):
+                raise KeeperError("Local input changed or the output failed verification.")
+            os.utime(tmp, ns=(mtime_ns, mtime_ns))
+            os.fsync(staged.fileno())
+            return _link_verified(
+                self.client,
+                copy.archive_root,
+                copy.archive,
+                tmp,
+                copy.size,
+                ("sha256", copy.digest),
+            )
 
 
 def local_snapshot(
