@@ -4,16 +4,12 @@ import PhotoKeeper.PythonFS
 namespace PhotoKeeper.Bindings
 open LeanPy
 
-/-- UTF-8 octets preserve POSIX names that Python represents with surrogate escapes. -/
-structure LayoutInput where
-  components : List (List Nat × List Nat)
-  base : Option (List (List Nat))
-
-derive_python LayoutInput
-
 private def bytes (s : List Nat) : ByteArray := ⟨s.toArray.map Nat.toUInt8⟩
-@[python "make_layout"] def makeLayout (input : LayoutInput) : Layout :=
-  ⟨input.components.map (fun (p, folded) => (bytes p, bytes folded)), input.base.map (·.map bytes)⟩
+
+/-- The connector supplies the original and case-folded octets for each component. -/
+@[python "make_layout"] def makeLayout
+    (components : List (List Nat × List Nat)) (base : Option (List (List Nat))) : Layout :=
+  ⟨components.map (fun (p, folded) => (bytes p, bytes folded)), base.map (·.map bytes)⟩
 
 @[python "field_names"] def fieldNames (_ : Unit) : List String :=
   Layout.Template.fieldNames.map String.fromUTF8!
@@ -31,8 +27,8 @@ private def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
 @[python "layout_render"] def render (l : Layout) (year month : String) : IO LeanPy.Python.Py :=
   pathBytes (Layout.joinParts (l.render year.toInt! month.toInt!))
 
-@[python "layout_overlaps"] def overlaps (a b : Layout) : UInt8 :=
-  (a.overlaps b).toUInt8
+@[python "layout_overlaps"] def overlaps (layout other : Layout) : UInt8 :=
+  (layout.overlaps other).toUInt8
 
 @[python "layout_folders"] def folders (l : Layout) : IO LeanPy.Python.Py :=
   Layout.foldersPy l
