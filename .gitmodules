@@ -1,4 +1,4 @@
 [submodule "vendor/lean.py"]
 	path = vendor/lean.py
 	url = https://github.com/VadimPushtaev/lean.py.git
-	branch = feat/python-value-classes
+	branch = feat/returned-records

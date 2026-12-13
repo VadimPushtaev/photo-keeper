@@ -32,16 +32,16 @@ private def fileSystem (query : Py) (onFailure : IO.Ref (IO Py)) : FileSystem :=
   }
 
 private instance : Lean.ToJson ByteArray := ⟨fun b => toJson (b.data.map UInt8.toNat)⟩
-deriving instance Lean.ToJson for Dates, Folder, WalkError
+deriving instance Lean.ToJson for WalkError
 
-def foldersPy (layout : PhotoKeeper.Layout) : IO Py := do
+def foldersPy (layout : PhotoKeeper.Layout) : IO (Array Folder × Option Py) := do
   init ()
   let query ← (← import_ "photo_keeper._layout_fs").getAttr "query"
   let failure ← IO.mkRef (throw (IO.userError "Unexpected filesystem callback result") : IO Py)
   let result ← (folders layout (fileSystem query failure)).toBaseIO
   match result with
-  | .ok rows => Py.ofString (toJson rows).compress
-  | .error .host => (← failure.get)
-  | .error err => Py.ofString (toJson err).compress
+  | .ok rows => return (rows, none)
+  | .error .host => return (#[], some (← (← failure.get)))
+  | .error err => return (#[], some (← Py.ofString (toJson err).compress))
 
 end PhotoKeeper.Layout

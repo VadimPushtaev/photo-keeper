@@ -16,7 +16,9 @@ def capture (dates : Dates) (field name : Name) : Option Dates := do
 
 structure Folder where
   path : Name
-  dates : Dates
+  year : Option Nat := none
+  month : Option Nat := none
+  deriving BEq
 
 def entryDates (parent field : Name) (dates : Dates)
     (entry : DirectoryEntry) : Except WalkError (Option Dates) := do
@@ -29,7 +31,7 @@ def collectFolders (fs : FileSystem) (root : Name) :
     List Name → List Name → Dates → Array Folder → Disk (Array Folder)
   | [], relative, dates, found => do
     let path := relative.foldl joinPart root
-    if (← fs.kind path) = .directory then return found.push ⟨path, dates⟩
+    if (← fs.kind path) = .directory then return found.push ⟨path, dates.year, dates.month⟩
     return found
   | part :: rest, relative, dates, found => do
     fs.interrupt
