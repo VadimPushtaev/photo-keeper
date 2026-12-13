@@ -166,11 +166,19 @@ against their inputs. Exit codes are `0` for
 success, `1` for runtime or copy failures, `2` for configuration or usage errors, and `130`
 for an interrupted run. Results go to stdout and timestamped logs go to stderr.
 
+## Deploying for cron
+
+Run `make deploy` as the user who runs cron. It builds the checked-out Git commit, installs
+it in a new virtual environment under `~/.local/share/photo-keeper/releases/`, and checks
+that the installed CLI starts. It then atomically switches `~/.local/share/photo-keeper/current`
+to that release. Existing runs can finish using the previous release. Run `make deploy` again
+to deploy a later commit. Changes to the config file still apply on the next run.
+
 For cron, use absolute executable and configuration paths and make sure both rclone and
 ExifTool are on cron's PATH. Run as the user who authorized the rclone remote.
 
 ```cron
-*/30 * * * * /path/to/photo-keeper/.venv/bin/photo-keeper --config /path/to/photo-keeper/config.toml run example
+*/30 * * * * /home/YOUR_USER/.local/share/photo-keeper/current/bin/photo-keeper --config /path/to/photo-keeper/config.toml run example
 ```
 
 ## Development

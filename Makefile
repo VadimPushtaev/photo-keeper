@@ -1,4 +1,4 @@
-.PHONY: install check lint format test build
+.PHONY: install check lint format test build deploy
 
 install:
 	poetry install
@@ -21,3 +21,6 @@ test:
 
 build:
 	poetry build
+
+deploy:
+	poetry run python scripts/deploy.py
