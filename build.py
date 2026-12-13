@@ -64,6 +64,7 @@ def build() -> None:
             "registry",
             "stubgen",
             "utils",
+            "value_class",
         ):
             source = (UPSTREAM / f"lean_py/{module}.py").read_text()
             (stage / f"{module}.py").write_text(source.replace("from lean_py.", "from ."))
