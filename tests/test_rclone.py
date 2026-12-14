@@ -32,7 +32,7 @@ def file_entry(**changes):
 
 
 @pytest.mark.parametrize("recursive", [False, True])
-def test_listing_parses_rclone_output_and_uses_named_remote(process, tmp_path, recursive):
+def test_list_files__uses_named_remote(process, tmp_path, recursive):
     config = tmp_path / "config with spaces"
     mock_listing(process, file_entry())
     files = Rclone(config_file=config).list_files(
@@ -63,7 +63,7 @@ def test_listing_parses_rclone_output_and_uses_named_remote(process, tmp_path, r
     )
 
 
-def test_request_limit_applies_to_every_command_on_scoped_client(process, tmp_path):
+def test_with_request_limit__scopes_every_command(process, tmp_path):
     config = tmp_path / "rclone.conf"
     client = Rclone(config_file=config)
     limited = client.with_request_limit(0.5)
@@ -166,7 +166,7 @@ def test_duplicate_remote_paths_are_ambiguous(process):
 
 
 @pytest.mark.parametrize("source", ["cloud:", "cloud:/", "cloud:Camera Uploads"])
-def test_copy_passes_literal_file_paths_in_one_batch(process, tmp_path, source):
+def test_download_batch__passes_literal_file_paths(process, tmp_path, source):
     mock_listing(process, file_entry(Path="sub/a [file].jpg"), file_entry(Path="#Фото.jpg "))
     client = Rclone()
     entries = client.list_files(source=source, recursive=True)
@@ -197,7 +197,7 @@ def test_copy_passes_literal_file_paths_in_one_batch(process, tmp_path, source):
     )
 
 
-def test_interactive_configuration_inherits_the_terminal(process):
+def test_configure__inherits_the_terminal(process):
     process.return_value.stdout = None
     Rclone().configure()
     process.assert_called_once_with(
@@ -221,7 +221,7 @@ def test_subprocess_errors_are_reported(process, stderr, expected):
 
 
 @pytest.mark.parametrize("kind", ["quickxor", "mailru"])
-def test_provider_hashes_use_rclone(process, tmp_path, kind):
+def test_hashsum__uses_rclone(process, tmp_path, kind):
     path = tmp_path / "a b.jpg"
     process.return_value.stdout = "A" * 40 + "  a b.jpg\n"
     assert Rclone().hashsum(kind=kind, path=path) == "a" * 40
@@ -247,7 +247,7 @@ def test_listing_remote_root_excludes_the_reserved_holding_area(process):
     ]
 
 
-def test_delete_only_passes_literal_verified_paths_to_rclone(process):
+def test_delete_files__passes_literal_verified_paths(process):
     Rclone().delete_files(
         source="cloud:Camera Uploads", paths=[Path("trip/# clip.mov"), Path("photo [1].heic")]
     )
@@ -281,3 +281,22 @@ def test_delete_rejects_unscoped_or_recovery_folder(process, source):
     with pytest.raises(KeeperError, match="requires a named folder"):
         Rclone().delete_files(source=source, paths=[Path("photo.heic")])
     process.assert_not_called()
+
+
+def test__manifest__preserves_order_and_literal_filenames():
+    paths = [Path("trip/# photo [1].jpg"), Path("ночь.mov")]
+    assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"
+
+
+def test__parse_file__prefers_strongest_valid_hash():
+    entry = Rclone._parse_file(
+        file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40})
+    )
+    assert entry.path == Path("Москва/Фото.jpg")
+    assert entry.checksum == ("sha1", "a" * 40)
+
+
+def test__run__preserves_exit_code_and_stderr(process):
+    process.side_effect = subprocess.CalledProcessError(7, ["rclone"], stderr="access denied\n")
+    with pytest.raises(KeeperError, match=r"rclone copy failed \(exit 7\): access denied"):
+        Rclone()._run("copy", "--", "cloud:inbox", "archive")
