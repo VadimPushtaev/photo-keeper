@@ -1,14 +1,17 @@
-.PHONY: install check lint format test build deploy
+.PHONY: install check lint typecheck format test build deploy
 
 install:
 	poetry install
 
-check: lint test
+check: lint typecheck test
 	poetry check --lock
 
 lint:
 	poetry run ruff check .
 	poetry run ruff format --check .
+
+typecheck:
+	poetry run mypy
 
 format:
 	poetry run ruff format .

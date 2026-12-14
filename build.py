@@ -6,20 +6,31 @@ import shlex
 import shutil
 import subprocess
 import sysconfig
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TypedDict, cast
 
 from pycparser import CParser
+from pycparser.c_ast import FileAST
 
 PROJECT = Path(__file__).resolve().parent
 UPSTREAM = PROJECT / "vendor/lean.py"
 DEST = PROJECT / "src/photo_keeper/_lean_runtime"
 
 
+class _HeaderParser(TypedDict):
+    """The three functions read from the pinned lean.py build script."""
+
+    _preprocess: Callable[[Path], Path]
+    extract_defines: Callable[[Path], dict[str, int]]
+    _classify: Callable[[FileAST, dict[str, int], Path], object]
+
+
 def write_header_model(header: Path, dest: Path) -> None:
     """Run upstream's ABI discovery at build time, including on glibc systems."""
     source = UPSTREAM / "lean_py/_parse.py"
-    parser = runpy.run_path(str(source))
+    parser = cast(_HeaderParser, runpy.run_path(str(source)))
     cleaned = parser["_preprocess"](header)
     try:
         # glibc declares math functions taking _Float128. lean.py only extracts Lean symbols.
@@ -73,9 +84,12 @@ def build() -> None:
             "utils.bundle_dir = lambda: Path(__file__).resolve().parent\n"
         )
         write_header_model(prefix / "include/lean/lean.h", stage / "_parse.py")
+        compiler: object = sysconfig.get_config_var("CC")
+        if not isinstance(compiler, str):
+            raise RuntimeError("Python does not specify a C compiler in sysconfig.")
         subprocess.run(
             [
-                *shlex.split(sysconfig.get_config_var("CC")),
+                *shlex.split(compiler),
                 "-shared",
                 "-fPIC",
                 "-O2",
