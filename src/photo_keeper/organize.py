@@ -15,7 +15,14 @@ from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
 from photo_keeper.media import read_media_info
 from photo_keeper.rclone import Rclone, RemoteFile
-from photo_keeper.storage import _choose_target, _digest, _existing_size, _link_verified, safe_path
+from photo_keeper.storage import (
+    _choose_target,
+    _digest,
+    _existing_size,
+    _link_verified,
+    _local_digest,
+    safe_path,
+)
 
 logger = logging.getLogger(__name__)
 _VIDEO_EXTENSIONS = frozenset(
@@ -76,19 +83,18 @@ def _ignore_missing(exc: OSError) -> None:
         raise exc
 
 
-def _matches(client: Rclone, root: Path, path: Path, size: int, digest: str) -> bool:
+def _matches(root: Path, path: Path, size: int, digest: str) -> bool:
     safe_path(root, path)
-    return _existing_size(path) == size and _digest(client, path, "sha256") == digest
+    return _existing_size(path) == size and _local_digest(path, "sha256") == digest
 
 
 class LocalStepProcessor:
     """Copy or organize local files according to one configured step."""
 
-    def __init__(self, client: Rclone, step: StepConfig):
-        self.client = client
+    def __init__(self, *, step: StepConfig) -> None:
         self.step = step
 
-    def run(self, sources: Sequence[Layout], *, dry_run: bool) -> SortResult:
+    def run(self, *, sources: Sequence[Layout], dry_run: bool) -> SortResult:
         result = SortResult(copies=[])
         for item in local_files(sources, recursive=self.step.recursive):
             try:
@@ -96,9 +102,9 @@ class LocalStepProcessor:
                 safe_path(item.layout.root, raw)
                 info = raw.stat()
                 output, preferred = self._destination(item, info.st_mtime)
-                digest = _digest(self.client, raw, "sha256")
+                digest = _local_digest(raw, "sha256")
                 target, unchanged = _choose_target(
-                    self.client, output.root, preferred, info.st_size, ("sha256", digest)
+                    output.root, preferred, info.st_size, ("sha256", digest)
                 )
                 if dry_run and not unchanged:
                     result.planned += 1
@@ -153,7 +159,8 @@ class LocalStepProcessor:
         month = item.folder.month if item.folder.month is not None else stamp.month
         return output, output.render(year, month) / item.relative
 
-    def _copy_original(self, copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
+    @staticmethod
+    def _copy_original(copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
         copy.archive.parent.mkdir(parents=True, exist_ok=True)
         safe_path(copy.archive_root, copy.archive)
         with tempfile.NamedTemporaryFile(
@@ -163,12 +170,11 @@ class LocalStepProcessor:
             with copy.raw.open("rb") as source:
                 shutil.copyfileobj(source, staged, length=1024 * 1024)
             staged.flush()
-            if not _matches(self.client, copy.archive_root, tmp, copy.size, copy.digest):
+            if not _matches(copy.archive_root, tmp, copy.size, copy.digest):
                 raise KeeperError("Local input changed or the output failed verification.")
             os.utime(tmp, ns=(mtime_ns, mtime_ns))
             os.fsync(staged.fileno())
             return _link_verified(
-                self.client,
                 copy.archive_root,
                 copy.archive,
                 tmp,
@@ -235,8 +241,8 @@ def clean_raw(
             ):
                 continue
             if not (
-                _matches(client, copy.raw_root, copy.raw, copy.size, copy.digest)
-                and _matches(client, copy.archive_root, copy.archive, copy.size, copy.digest)
+                _matches(copy.raw_root, copy.raw, copy.size, copy.digest)
+                and _matches(copy.archive_root, copy.archive, copy.size, copy.digest)
             ):
                 raise KeeperError("Local input and output files no longer match.")
             if dry_run:

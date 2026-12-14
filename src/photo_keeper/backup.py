@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC
+from functools import partial
 from itertools import batched
 from pathlib import Path
 
@@ -129,7 +130,9 @@ def _find_existing(
         return None
     if step.date_source == "modified" or not step.destination.fields:
         target = _target(step, entry, root)
-        target, unchanged = _choose_target(client, root, target, entry.size, entry.checksum)
+        target, unchanged = _choose_target(
+            root, target, entry.size, entry.checksum, digest_file=partial(_digest, client)
+        )
         return target if unchanged else None
 
     kind, digest = entry.checksum
@@ -158,14 +161,15 @@ def _publish_file(
         raise KeeperError("rclone did not download the listed file.")
     if entry.size >= 0 and size != entry.size:
         raise KeeperError("Download failed size verification.")
+    digest_file = partial(_digest, client)
     checksum = entry.checksum
     if checksum is None:
-        checksum = ("sha256", _digest(client, staged, "sha256"))
-    elif _digest(client, staged, checksum[0]) != checksum[1]:
+        checksum = ("sha256", digest_file(staged, "sha256"))
+    elif digest_file(staged, checksum[0]) != checksum[1]:
         raise KeeperError("Download failed checksum verification.")
 
     preferred = _target(step, entry, staged)
-    target, unchanged = _choose_target(client, root, preferred, size, checksum)
+    target, unchanged = _choose_target(root, preferred, size, checksum, digest_file=digest_file)
     if not unchanged:
         target.parent.mkdir(parents=True, exist_ok=True)
         safe_path(root, target)
@@ -176,7 +180,9 @@ def _publish_file(
             os.utime(staged, (modified.timestamp(), modified.timestamp()))
         with staged.open("rb") as file:
             os.fsync(file.fileno())
-        target, unchanged = _link_verified(client, root, preferred, staged, size, checksum)
+        target, unchanged = _link_verified(
+            root, preferred, staged, size, checksum, digest_file=digest_file
+        )
     return target, unchanged, size
 
 
@@ -455,8 +461,8 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
             if isinstance(source, str):
                 run.remote_files = _copy_remote(step_client, step, source, result, dry_run=dry_run)
             else:
-                processor = LocalStepProcessor(step_client, step)
-                copies = processor.run(source, dry_run=dry_run)
+                processor = LocalStepProcessor(step=step)
+                copies = processor.run(sources=source, dry_run=dry_run)
                 run.local_copies = copies.copies
                 result.failed += copies.failed
                 if step.kind == "organize":

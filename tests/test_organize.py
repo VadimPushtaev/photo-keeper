@@ -190,8 +190,8 @@ def test_dry_run_only_plans_actions_whose_prerequisites_currently_exist(remote, 
 def test_raw_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly, reason):
     raw = raw_file(monthly, data=b"media")
     copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(remote, organize_step)
-    (sorted_copy,) = processor.run(copy_step.outputs, dry_run=False).copies
+    processor = LocalStepProcessor(step=organize_step)
+    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     options = {
         "same name": ("picture.heic", b"different", {}),
         "same bytes": ("other.heic", b"media", {}),
@@ -212,8 +212,8 @@ def test_raw_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly
 def test_raw_cleanup_requires_fresh_matching_contents(remote, monthly, side):
     raw_file(monthly, data=b"backup")
     copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(remote, organize_step)
-    (sorted_copy,) = processor.run(copy_step.outputs, dry_run=False).copies
+    processor = LocalStepProcessor(step=organize_step)
+    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     getattr(sorted_copy, side).write_bytes(b"edited")
     assert clean_raw(remote, [sorted_copy], [], dry_run=False) == (0, 0, 1)
     assert sorted_copy.raw.exists()
@@ -297,8 +297,8 @@ def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_ob
 ):
     raw_file(monthly, data=b"media")
     copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(remote, organize_step)
-    (sorted_copy,) = processor.run(copy_step.outputs, dry_run=False).copies
+    processor = LocalStepProcessor(step=organize_step)
+    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     other = remote.add("other.heic", b"other", checksum=("md5", "1" * 32))
     assert clean_raw(remote, [sorted_copy], [other], dry_run=False) == (
         1,

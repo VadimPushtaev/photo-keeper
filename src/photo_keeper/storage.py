@@ -3,6 +3,7 @@
 import hashlib
 import os
 import stat
+from collections.abc import Callable
 from pathlib import Path
 
 from photo_keeper.errors import KeeperError
@@ -25,13 +26,17 @@ def safe_path(root: Path, path: Path) -> None:
             raise KeeperError(f"Refusing destination symlink: {current}")
 
 
-def _digest(client: Rclone, path: Path, kind: str) -> str:
+def _local_digest(path: Path, kind: str) -> str:
     if kind == "dropbox":
         return dropbox_hash(path)
-    if kind in {"quickxor", "mailru"}:
-        return client.hashsum(kind, path)
     with path.open("rb") as file:
         return hashlib.file_digest(file, kind).hexdigest()
+
+
+def _digest(client: Rclone, path: Path, kind: str) -> str:
+    if kind in {"quickxor", "mailru"}:
+        return client.hashsum(kind, path)
+    return _local_digest(path, kind)
 
 
 def _existing_size(path: Path) -> int | None:
@@ -57,18 +62,23 @@ def _alternate(target: Path, digest: str) -> Path:
 
 
 def _choose_target(
-    client: Rclone, root: Path, target: Path, size: int, checksum: tuple[str, str]
+    root: Path,
+    target: Path,
+    size: int,
+    checksum: tuple[str, str],
+    *,
+    digest_file: Callable[[Path, str], str] = _local_digest,
 ) -> tuple[Path, bool]:
     kind, digest = checksum
     alternate = _alternate(target, digest)
     safe_path(root, target)
     original_size = _existing_size(target)
-    if original_size == size and _digest(client, target, kind) == digest:
+    if original_size == size and digest_file(target, kind) == digest:
         return target, True
     # Check the alternate too, since the original could have been moved out of the archive.
     safe_path(root, alternate)
     alternate_size = _existing_size(alternate)
-    if alternate_size == size and _digest(client, alternate, kind) == digest:
+    if alternate_size == size and digest_file(alternate, kind) == digest:
         return alternate, True
     if original_size is None:
         return target, False
@@ -78,12 +88,18 @@ def _choose_target(
 
 
 def _link_verified(
-    client: Rclone, root: Path, preferred: Path, staged: Path, size: int, checksum: tuple[str, str]
+    root: Path,
+    preferred: Path,
+    staged: Path,
+    size: int,
+    checksum: tuple[str, str],
+    *,
+    digest_file: Callable[[Path, str], str] = _local_digest,
 ) -> tuple[Path, bool]:
     """Publish atomically and recheck either filename if another publisher won the race."""
     # A concurrent run can claim the preferred name and then the checksum-suffixed name.
     for _ in range(3):
-        target, unchanged = _choose_target(client, root, preferred, size, checksum)
+        target, unchanged = _choose_target(root, preferred, size, checksum, digest_file=digest_file)
         if unchanged:
             return target, True
         try:
