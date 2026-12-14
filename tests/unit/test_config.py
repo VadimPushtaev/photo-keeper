@@ -21,13 +21,13 @@ def test__deletion_settings() -> None:
 
 
 def test_text__rejects_surrounding_whitespace() -> None:
-    with pytest.raises(ConfigError, match="name.*surrounding whitespace"):
+    with pytest.raises(ConfigError, match=r"name.*surrounding whitespace"):
         ConfigValues.text(value=" phone", label="name")
 
 
 @pytest.mark.parametrize("value", ["folder/../other", "/absolute", "folder//other"])
 def test_relative_path__rejects_unsafe_components(value: str) -> None:
-    with pytest.raises(ConfigError, match="output.*relative path"):
+    with pytest.raises(ConfigError, match=r"output.*relative path"):
         ConfigValues.relative_path(value=value, label="output")
 
 
@@ -48,7 +48,7 @@ def window() -> ModifiedWindow:
 
 
 @pytest.mark.parametrize(
-    "stamp,expected",
+    ("stamp", "expected"),
     [
         ("2024-12-31T23:59:59Z", False),
         ("2025-01-01T02:00:00+02:00", True),
@@ -56,7 +56,9 @@ def window() -> ModifiedWindow:
         ("2025-02-01T02:00:00+02:00", False),
     ],
 )
-def test__includes__half_open_interval(window: ModifiedWindow, stamp: str, expected: bool) -> None:
+def test__includes__half_open_interval(
+    *, window: ModifiedWindow, stamp: str, expected: bool
+) -> None:
     assert window._includes(datetime.fromisoformat(stamp)) is expected
 
 
@@ -72,12 +74,12 @@ def test_select__preserves_order_and_skips_missing_timestamps(
 
 def test_parse__previous_requires_an_earlier_step(tmp_path: Path) -> None:
     step: dict[str, TomlValue] = {"type": "organize", "from": "previous", "to": str(tmp_path)}
-    with pytest.raises(ConfigError, match="phone step 1.*previous"):
+    with pytest.raises(ConfigError, match=r"phone step 1.*previous"):
         StepParser.parse(value=[step], chain_label="phone")
 
 
 def test__layout__rejects_repeated_placeholder(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="output.*placeholder"):
+    with pytest.raises(ConfigError, match=r"output.*placeholder"):
         StepParser._layout(value=str(tmp_path / "{year}/{year}"), label="output")
 
 
@@ -103,3 +105,76 @@ def test_outputs__includes_default_and_routes_in_order() -> None:
         routes=(("video", video), ("png", png)),
     )
     assert step.outputs == (default, video, png)
+
+
+def test__rclone_config__resolves_relative_to_config_file(tmp_path: Path) -> None:
+    config = tmp_path / "settings/photo.toml"
+    assert (
+        ConfigLoader._rclone_config(rclone={"config_file": "rclone.conf"}, config_path=config)
+        == tmp_path / "settings/rclone.conf"
+    )
+
+
+def test__chain__rejects_duplicate_name() -> None:
+    with pytest.raises(ConfigError, match="Duplicate chain name: 'phone'"):
+        ConfigLoader._chain(raw_chain={"name": "phone"}, label="Chain #2", names={"phone"})
+
+
+def test__legacy_chain__reads_source_and_deletion_flags(tmp_path: Path) -> None:
+    chain = ConfigLoader._legacy_chain(
+        raw_chain={"source": "cloud:DCIM", "destination": str(tmp_path), "delete": {"raw": True}},
+        name="phone",
+        enabled=True,
+        label="Chain #1",
+    )
+    assert chain.source == "cloud:DCIM"
+    assert chain.destination == tmp_path
+    assert chain.delete == DeletionConfig(raw=True)
+
+
+def test__destination__rejects_relative_folder() -> None:
+    with pytest.raises(ConfigError, match="phone destination must be an absolute local path"):
+        ConfigLoader._destination(value="archive", label="phone")
+
+
+def test__step__parses_remote_copy(tmp_path: Path) -> None:
+    step = StepParser._step(
+        table={"type": "copy", "from": {"rclone": "cloud:DCIM"}, "to": str(tmp_path / "{year}")},
+        label="phone step 1",
+        has_previous=False,
+    )
+    assert step.source == "cloud:DCIM"
+    assert step.destination.root == tmp_path
+    assert step.destination.fields == {"{year}"}
+
+
+def test__source__resolves_previous_only_after_first_step() -> None:
+    assert (
+        StepParser._source(
+            source_value="previous", kind="organize", has_previous=True, label="phone step 2"
+        )
+        == "previous"
+    )
+    with pytest.raises(ConfigError, match="after step 1"):
+        StepParser._source(
+            source_value="previous", kind="organize", has_previous=False, label="phone step 1"
+        )
+
+
+def test__routes__relative_route_inherits_destination_root(tmp_path: Path) -> None:
+    destination = Layout(tmp_path / "{year}/album")
+    ((route, layout),) = StepParser._routes(
+        routes_value={"video": "clips"}, kind="organize", destination=destination, label="phone"
+    )
+    assert route == "video"
+    assert layout.path == destination.path / "clips"
+    assert layout.root == tmp_path
+
+
+def test__request_rate__accepts_fractional_rate_only_for_remote_sources() -> None:
+    assert (
+        StepParser._request_rate(request_rate=0.25, remote_source="cloud:DCIM", label="phone")
+        == 0.25
+    )
+    with pytest.raises(ConfigError, match=r"requires a copy step with from\.rclone"):
+        StepParser._request_rate(request_rate=0.25, remote_source=None, label="phone")

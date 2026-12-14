@@ -19,112 +19,126 @@ class StepParser:
         protected: list[Layout] = []
         for number, table in enumerate(value, start=1):
             label = f"{chain_label} step {number}"
-            if not isinstance(table, dict):
-                raise ConfigError(f"{label} must be a table.")
-            if unknown := set(table) - {
-                "type",
-                "from",
-                "to",
-                "routes",
-                "recursive",
-                "date_source",
-                "delete_source",
-                "window",
-                "requests_per_second",
-            }:
-                raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
-            kind = table.get("type")
-            if not isinstance(kind, str) or kind not in ("copy", "organize", "sort"):
-                raise ConfigError(f"{label} type must be 'copy' or 'organize'.")
-            source: str | Layout
-            source_value = table.get("from")
-            if source_value == "previous" and steps:
-                source = "previous"
-            elif isinstance(source_value, dict) and source_value.keys() == {"local"}:
-                source = cls._layout(value=source_value["local"], label=f"{label} from.local")
-                protected.append(source)
-            elif (
-                kind == "copy"
-                and isinstance(source_value, dict)
-                and source_value.keys() == {"rclone"}
-            ):
-                source = ConfigValues.remote_source(
-                    value=source_value["rclone"], label=f"{label} from.rclone"
-                )
-            else:
-                raise ConfigError(
-                    f"{label} needs from.local, from.rclone for copy, or 'previous' after step 1."
-                )
-            destination = cls._layout(value=table.get("to"), label=f"{label} to")
-            routes_value = table.get("routes", {})
-            if not isinstance(routes_value, dict) or (kind == "copy" and routes_value):
-                raise ConfigError(f"{label} routes must be a table on an organize step.")
-            routes = []
-            for key, route_value in routes_value.items():
-                if key not in {"video", "png", "jpeg_without_camera"}:
-                    raise ConfigError(f"{label} has an unknown route {key!r}.")
-                route = ConfigValues.text(value=route_value, label=f"{label} routes.{key}")
-                path = (
-                    route
-                    if Path(route).expanduser().is_absolute()
-                    else str(
-                        destination.path / ConfigValues.relative_path(value=route, label="route")
-                    )
-                )
-                layout = cls._layout(value=path, label=f"{label} routes.{key}")
-                if layout.path.is_relative_to(destination.path):
-                    layout = Layout(layout.path, base=destination.root)
-                routes.append((key, layout))
-            recursive, delete = table.get("recursive", True), table.get("delete_source", False)
-            if not isinstance(recursive, bool) or not isinstance(delete, bool):
-                raise ConfigError(f"{label} recursive and delete_source must be booleans.")
-            remote_source = source if isinstance(source, str) and source != "previous" else None
-            if (
-                delete
-                and remote_source is not None
-                and not remote_source.partition(":")[2].strip("/")
-            ):
-                raise ConfigError(
-                    f"{label} source cleanup requires a named folder, not the remote root."
-                )
-            date_source = table.get("date_source", "capture")
-            if not isinstance(date_source, str) or date_source not in ("capture", "modified"):
-                raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
-            window = None
-            if "window" in table:
-                if not remote_source:
-                    raise ConfigError(f"{label} window requires a copy step with from.rclone.")
-                window = cls._modified_window(value=table["window"], label=label)
-            request_rate = table.get("requests_per_second")
-            if request_rate is not None:
-                if not remote_source:
-                    raise ConfigError(
-                        f"{label} requests_per_second requires a copy step with from.rclone."
-                    )
-                if (
-                    not isinstance(request_rate, (int, float))
-                    or isinstance(request_rate, bool)
-                    or not 0 < request_rate <= float_info.max
-                ):
-                    raise ConfigError(
-                        f"{label} requests_per_second must be a positive finite number."
-                    )
-            step = StepConfig(
-                kind=kind,
-                source=source,
-                destination=destination,
-                routes=tuple(routes),
-                recursive=recursive,
-                date_source=date_source,
-                delete_source=delete,
-                window=window,
-                requests_per_second=request_rate,
-            )
+            step = cls._step(table=table, label=label, has_previous=bool(steps))
+            if isinstance(step.source, Layout):
+                protected.append(step.source)
             if any(output.overlaps(other) for output in step.outputs for other in protected):
                 raise ConfigError(f"{label} output overlaps an input or another step's output.")
             protected.extend(step.outputs)
             steps.append(step)
         return tuple(steps)
+
+    @classmethod
+    def _step(cls, *, table: TomlValue, label: str, has_previous: bool) -> StepConfig:
+        if not isinstance(table, dict):
+            raise ConfigError(f"{label} must be a table.")
+        if unknown := set(table) - {
+            "type",
+            "from",
+            "to",
+            "routes",
+            "recursive",
+            "date_source",
+            "delete_source",
+            "window",
+            "requests_per_second",
+        }:
+            raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
+        kind = table.get("type")
+        if not isinstance(kind, str) or kind not in ("copy", "organize", "sort"):
+            raise ConfigError(f"{label} type must be 'copy' or 'organize'.")
+        source = cls._source(
+            source_value=table.get("from"), kind=kind, has_previous=has_previous, label=label
+        )
+        destination = cls._layout(value=table.get("to"), label=f"{label} to")
+        routes = cls._routes(
+            routes_value=table.get("routes", {}), kind=kind, destination=destination, label=label
+        )
+        recursive, delete = table.get("recursive", True), table.get("delete_source", False)
+        if not isinstance(recursive, bool) or not isinstance(delete, bool):
+            raise ConfigError(f"{label} recursive and delete_source must be booleans.")
+        remote_source = source if isinstance(source, str) and source != "previous" else None
+        if delete and remote_source is not None and not remote_source.partition(":")[2].strip("/"):
+            raise ConfigError(
+                f"{label} source cleanup requires a named folder, not the remote root."
+            )
+        date_source = table.get("date_source", "capture")
+        if not isinstance(date_source, str) or date_source not in ("capture", "modified"):
+            raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
+        window = None
+        if "window" in table:
+            if not remote_source:
+                raise ConfigError(f"{label} window requires a copy step with from.rclone.")
+            window = cls._modified_window(value=table["window"], label=label)
+        request_rate = cls._request_rate(
+            request_rate=table.get("requests_per_second"), remote_source=remote_source, label=label
+        )
+        return StepConfig(
+            kind=kind,
+            source=source,
+            destination=destination,
+            routes=routes,
+            recursive=recursive,
+            date_source=date_source,
+            delete_source=delete,
+            window=window,
+            requests_per_second=request_rate,
+        )
+
+    @classmethod
+    def _source(
+        cls, *, source_value: TomlValue | None, kind: str, has_previous: bool, label: str
+    ) -> str | Layout:
+        if source_value == "previous" and has_previous:
+            return "previous"
+        if isinstance(source_value, dict) and source_value.keys() == {"local"}:
+            return cls._layout(value=source_value["local"], label=f"{label} from.local")
+        if kind == "copy" and isinstance(source_value, dict) and source_value.keys() == {"rclone"}:
+            return ConfigValues.remote_source(
+                value=source_value["rclone"], label=f"{label} from.rclone"
+            )
+        raise ConfigError(
+            f"{label} needs from.local, from.rclone for copy, or 'previous' after step 1."
+        )
+
+    @classmethod
+    def _routes(
+        cls, *, routes_value: TomlValue, kind: str, destination: Layout, label: str
+    ) -> tuple[tuple[str, Layout], ...]:
+        if not isinstance(routes_value, dict) or (kind == "copy" and routes_value):
+            raise ConfigError(f"{label} routes must be a table on an organize step.")
+        routes = []
+        for key, route_value in routes_value.items():
+            if key not in {"video", "png", "jpeg_without_camera"}:
+                raise ConfigError(f"{label} has an unknown route {key!r}.")
+            route = ConfigValues.text(value=route_value, label=f"{label} routes.{key}")
+            path = (
+                route
+                if Path(route).expanduser().is_absolute()
+                else str(destination.path / ConfigValues.relative_path(value=route, label="route"))
+            )
+            layout = cls._layout(value=path, label=f"{label} routes.{key}")
+            if layout.path.is_relative_to(destination.path):
+                layout = Layout(layout.path, base=destination.root)
+            routes.append((key, layout))
+        return tuple(routes)
+
+    @staticmethod
+    def _request_rate(
+        *, request_rate: TomlValue | None, remote_source: str | None, label: str
+    ) -> float | None:
+        if request_rate is not None:
+            if not remote_source:
+                raise ConfigError(
+                    f"{label} requests_per_second requires a copy step with from.rclone."
+                )
+            if (
+                not isinstance(request_rate, (int, float))
+                or isinstance(request_rate, bool)
+                or not 0 < request_rate <= float_info.max
+            ):
+                raise ConfigError(f"{label} requests_per_second must be a positive finite number.")
+        return request_rate
 
     @staticmethod
     def _layout(*, value: object, label: str) -> Layout:

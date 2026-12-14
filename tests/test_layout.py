@@ -1,4 +1,5 @@
 import errno
+import json
 import os
 import pickle
 from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +33,7 @@ def test_native_template_preserves_posix_names_and_integer_precision() -> None:
     unencodable = Layout(Path("\ud800/{year}"))
     assert unencodable.render(7, 1) == Path("\ud800/0007")
     assert Layout(Path("/")).root == Path("/")
-    assert Layout(Path("relative/{year}"), base=Path(".")).root == Path(".")
+    assert Layout(Path("relative/{year}"), base=Path()).root == Path()
 
 
 def test_folder_list_preserves_base_and_skips_symlinks_on_another_thread(tmp_path: Path) -> None:
@@ -59,7 +60,8 @@ def test_folder_record_from_lean_preserves_python_value_api(tmp_path: Path) -> N
     (row,) = layout.folders()
     assert type(row) is Folder
     assert row == Folder(path=tmp_path / "07", month=7)
-    assert row.year is None and isinstance(row.path, Path)
+    assert row.year is None
+    assert isinstance(row.path, Path)
     assert replace(row, month=None) == Folder(tmp_path / "07")
     assert pickle.loads(pickle.dumps(row)) == row
     assert {row: True}[Folder(tmp_path / "07", month=7)]
@@ -111,7 +113,8 @@ def test_folder_walk_treats_invalid_literal_as_absent(tmp_path: Path, name: str)
 
 
 def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_path: Path) -> None:
-    assert library.path.name == "libPhotoKeeper.so" and library.path.is_file()
+    assert library.path.name == "libPhotoKeeper.so"
+    assert library.path.is_file()
     template = tmp_path / "{year}/{month}"
     layout = Layout(path=template)
     assert layout.root == tmp_path  # Materialize the native handle before pickling.
@@ -159,10 +162,10 @@ def test_folder_walk_round_trips_filesystem_bytes_and_propagates_scan_errors(
 
 
 def test_folder_walk_checks_the_explicit_base_and_parent_components(tmp_path: Path) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not relative to its base"):
         Layout(tmp_path / "source", base=tmp_path / "outside").folders()
-    with pytest.raises(ValueError):
-        Layout(tmp_path, base=Path(".")).folders()
+    with pytest.raises(ValueError, match="not relative to its base"):
+        Layout(tmp_path, base=Path()).folders()
     with pytest.raises(KeeperError, match="escapes"):
         Layout(tmp_path / "../{year}", base=tmp_path).folders()
 
@@ -187,7 +190,7 @@ def test_entry_type_error_only_propagates_for_a_matching_date(
 ) -> None:
     entry = Mock()
     entry.is_dir.side_effect = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
-    monkeypatch.setattr(os, "scandir", lambda fd: nullcontext([entry]))
+    monkeypatch.setattr(os, "scandir", lambda _fd: nullcontext([entry]))
     layout = Layout(tmp_path / "{year}")
     for name in ("unrelated", "2_24", "２０２４", "12345"):
         entry.name = name
@@ -211,12 +214,11 @@ def test_failed_directory_scan_closes_descriptor_and_reports_path(
         raise OSError(errno.EIO, os.strerror(errno.EIO))
 
     monkeypatch.setattr(os, "scandir", fail)
-    with pytest.raises(OSError) as error:
+    with pytest.raises(OSError, check=lambda exc: exc.errno == errno.EIO) as error:
         Layout(tmp_path / "{year}").folders()
-    assert (error.value.errno, error.value.filename) == (errno.EIO, str(tmp_path))
-    with pytest.raises(OSError) as closed:
+    assert error.value.filename == str(tmp_path)
+    with pytest.raises(OSError, check=lambda exc: exc.errno == errno.EBADF):
         os.fstat(descriptors[0])
-    assert closed.value.errno == errno.EBADF
 
 
 def test_overlaps_returns_python_booleans_and_render_keeps_large_signed_years() -> None:
@@ -241,7 +243,7 @@ def test_interrupt_while_entering_python_from_lean(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
 
-    def interrupted(*args: object) -> Never:
+    def interrupted(*_args: object) -> Never:
         raise KeyboardInterrupt("cancelled")
 
     monkeypatch.setattr("photo_keeper._layout_fs.query", interrupted)
@@ -250,8 +252,16 @@ def test_interrupt_while_entering_python_from_lean(
 
 
 @pytest.mark.parametrize(
-    "value,expected",
+    ("value", "expected"),
     [([0, 255], True), ([-1], False), ([256], False), ([True], False), ("name", False)],
 )
-def test__is_octets(value: JsonValue, expected: bool) -> None:
+def test__is_octets(*, value: JsonValue, expected: bool) -> None:
     assert Layout._is_octets(value) is expected
+
+
+def test__folder_error__preserves_errno_and_filename() -> None:
+    message = json.dumps({"os": {"number": errno.EACCES, "path": list(b"archive/2024")}})
+    error = Layout._folder_error(message)
+    assert isinstance(error, PermissionError)
+    assert error.errno == errno.EACCES
+    assert error.filename == "archive/2024"
