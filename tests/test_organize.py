@@ -9,14 +9,17 @@ from photo_keeper import backup, organize
 from photo_keeper.backup import run_chain
 from photo_keeper.config import DeletionConfig
 from photo_keeper.errors import KeeperError
-from photo_keeper.media import MediaInfo
+from photo_keeper.media.media_info import MediaInfo
+from photo_keeper.media.media_reader import MediaReader
 from photo_keeper.organize import LocalStepProcessor, clean_raw
-from photo_keeper.rclone import RemoteFile
+from photo_keeper.remote.remote_file import RemoteFile
 
 
 @pytest.fixture
 def monthly(chain, monkeypatch):
-    monkeypatch.setattr(organize, "read_media_info", lambda _: MediaInfo(None, False))
+    monkeypatch.setattr(
+        MediaReader, "read", lambda _: MediaInfo(capture_date=None, has_camera=False)
+    )
     return replace(chain, sort_by_month=True)
 
 
@@ -50,7 +53,9 @@ def test_sort_classifies_and_preserves_original_bytes_and_mtime(
     remote, monthly, monkeypatch, name, camera, expected
 ):
     raw = raw_file(monthly, name, b"unchanged bytes including motion video if present")
-    monkeypatch.setattr(organize, "read_media_info", lambda _: MediaInfo(date(2025, 8, 31), camera))
+    monkeypatch.setattr(
+        MediaReader, "read", lambda _: MediaInfo(capture_date=date(2025, 8, 31), has_camera=camera)
+    )
     result = run_chain(remote, monthly)
     dest = phone(monthly) / "08" / expected
     assert result.sorted == 1
@@ -65,8 +70,8 @@ def test_sort_classifies_and_preserves_original_bytes_and_mtime(
 def test_month_falls_back_to_utc_modified_date(remote, monthly, monkeypatch, source):
     raw_file(monthly, year=2024)
     metadata = date(2024, 3, 1) if source == "modified" else None
-    reader = Mock(return_value=MediaInfo(metadata, False))
-    monkeypatch.setattr(organize, "read_media_info", reader)
+    reader = Mock(return_value=MediaInfo(capture_date=metadata, has_camera=False))
+    monkeypatch.setattr(MediaReader, "read", reader)
     result = run_chain(remote, replace(monthly, date_source=source))
     assert result.sorted == 1
     assert (phone(monthly, 2024) / "07/picture.heic").is_file()
@@ -76,7 +81,9 @@ def test_month_falls_back_to_utc_modified_date(remote, monthly, monkeypatch, sou
 
 def test_jpeg_camera_flag_is_checked_in_modified_mode(remote, monthly, monkeypatch):
     raw_file(monthly, "camera.jpg")
-    monkeypatch.setattr(organize, "read_media_info", lambda _: MediaInfo(date(2019, 1, 1), True))
+    monkeypatch.setattr(
+        MediaReader, "read", lambda _: MediaInfo(capture_date=date(2019, 1, 1), has_camera=True)
+    )
     run_chain(remote, replace(monthly, date_source="modified"))
     assert (phone(monthly) / "07/camera.jpg").is_file()
 
@@ -260,7 +267,7 @@ def test_cloud_cleanup_batches_only_checksum_matches(remote, monthly, monkeypatc
     monkeypatch.setattr(remote, "delete_files", delete)
     result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True)))
     assert result.source_deleted == 3
-    assert [call.args[1] for call in delete.call_args_list] == [
+    assert [call.kwargs["paths"] for call in delete.call_args_list] == [
         [Path("0.heic"), Path("1.heic")],
         [Path("2.heic")],
     ]
@@ -276,14 +283,16 @@ def test_cloud_cleanup_failure_stops_further_deletes(remote, monthly, monkeypatc
     result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True, raw=True)))
     assert result.failed == 1
     assert result.source_deleted == result.raw_deleted == 0
-    delete.assert_called_once_with(monthly.source, [Path("photo.heic")])
+    delete.assert_called_once_with(source=monthly.source, paths=[Path("photo.heic")])
     assert (phone(monthly) / "__raw__/photo.heic").is_file()
     assert (phone(monthly) / "__raw__/next.heic").is_file()
 
 
 def test_cleanup_uses_fresh_listing_before_removing_from_raw(remote, monthly, monkeypatch):
     raw = raw_file(monthly, data=b"media")
-    entry = RemoteFile(Path("picture.heic"), 5, datetime(2025, 7, 10, tzinfo=UTC), None)
+    entry = RemoteFile(
+        path=Path("picture.heic"), size=5, modified=datetime(2025, 7, 10, tzinfo=UTC), checksum=None
+    )
     listings = Mock(side_effect=[[], [entry]])
     monkeypatch.setattr(remote, "list_files", listings)
     result = run_chain(remote, replace(monthly, delete=DeletionConfig(raw=True)))

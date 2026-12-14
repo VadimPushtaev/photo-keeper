@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from photo_keeper.backup import run_chain
-from photo_keeper.config import ConfigError, StepConfig, load_config
+from photo_keeper.config import ConfigError, ConfigLoader, StepConfig
 from photo_keeper.layout import Layout
-from photo_keeper.rclone import Rclone
+from photo_keeper.remote.rclone import Rclone
 
 BOUNDS = "modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-01T00:00:00+03:00"
 REMOTE = 'from = { rclone = "cloud:Camera Uploads" }'
@@ -23,7 +23,7 @@ def configure(root, *, source=REMOTE, bounds=BOUNDS, delete=False):
         f'{source}\nto = "{root}/{{year}}/raw"\ndate_source = "modified"\n'
         f"delete_source = {str(delete).lower()}\nwindow = {{ {bounds} }}\n",
     )
-    return load_config(path).chains[0]
+    return ConfigLoader.load(path).chains[0]
 
 
 @pytest.mark.parametrize(
@@ -107,9 +107,9 @@ def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(tmp_
     raw.parent.mkdir(parents=True)
     raw.write_bytes(content)
     sort = StepConfig(
-        "sort",
-        "previous",
-        Layout(tmp_path / "archive"),
+        kind="sort",
+        source="previous",
+        destination=Layout(tmp_path / "archive"),
         date_source="modified",
         delete_source=True,
     )
@@ -142,4 +142,4 @@ def test_installed_rclone_computes_mailru_hashes(tmp_path):
             if len(content) <= 20
             else hashlib.sha1(b"mrCloud" + content + str(len(content)).encode()).hexdigest()
         )
-        assert Rclone(config_file=Path("/dev/null")).hashsum("mailru", path) == expected
+        assert Rclone(config_file=Path("/dev/null")).hashsum(kind="mailru", path=path) == expected

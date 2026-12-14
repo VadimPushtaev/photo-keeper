@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper import backup, locking
+from photo_keeper import locking
 from photo_keeper.config import ChainConfig
 from photo_keeper.errors import KeeperError
-from photo_keeper.rclone import RemoteFile
+from photo_keeper.media.media_reader import MediaReader
+from photo_keeper.remote.remote_file import RemoteFile
 
 
 def reference_hash(data: bytes) -> str:
@@ -86,7 +87,7 @@ def remote():
 def chain(tmp_path: Path, monkeypatch) -> ChainConfig:
     root = tmp_path / "photos"
     root.mkdir()
-    monkeypatch.setattr(backup, "capture_year", lambda path: None)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda path: None)
     return ChainConfig(
         name="test-copy",
         enabled=True,

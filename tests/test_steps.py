@@ -4,11 +4,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper import backup, organize
 from photo_keeper.backup import run_chain
-from photo_keeper.config import ConfigError, load_config
+from photo_keeper.config import ConfigError, ConfigLoader
 from photo_keeper.layout import Layout
-from photo_keeper.media import MediaInfo
+from photo_keeper.media.media_info import MediaInfo
+from photo_keeper.media.media_reader import MediaReader
 
 CHAIN = '[[chains]]\nname = "example"\nenabled = true\n'
 COPY = '[[chains.steps]]\ntype = "copy"\n'
@@ -18,7 +18,7 @@ ORGANIZE = '[[chains.steps]]\ntype = "organize"\n'
 def configure(root: Path, settings: str):
     path = root / "settings.toml"
     path.write_text(CHAIN + settings.replace("ROOT", str(root)), encoding="utf-8")
-    return load_config(path).chains[0]
+    return ConfigLoader.load(path).chains[0]
 
 
 def fixture_file(directory: Path, name: str, payload: bytes):
@@ -48,13 +48,13 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
     for name in files:
         remote.add(name, name.encode())
     old = fixture_file(tmp_path / "2025/Phone/08/screenshot", "screen.PNG", b"previous archive")
-    monkeypatch.setattr(backup, "capture_year", lambda _: 2025)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda _: 2025)
 
     def metadata(path):
         camera = next(camera for name, (_, camera) in files.items() if Path(name).name == path.name)
-        return MediaInfo(date(2025, 8, 30), camera)
+        return MediaInfo(capture_date=date(2025, 8, 30), has_camera=camera)
 
-    monkeypatch.setattr(organize, "read_media_info", metadata)
+    monkeypatch.setattr(MediaReader, "read", metadata)
     result = run_chain(remote, chain)
     assert (result.copied, result.sorted, result.failed) == (5, 5, 0)
     for name, (where, _) in files.items():
@@ -159,7 +159,9 @@ def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
         tmp_path,
         COPY + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/{year}/{month}"\n',
     )
-    monkeypatch.setattr(backup, "read_media_info", lambda _: MediaInfo(date(2024, 2, 29), True))
+    monkeypatch.setattr(
+        MediaReader, "read", lambda _: MediaInfo(capture_date=date(2024, 2, 29), has_camera=True)
+    )
     assert run_chain(remote, chain).copied == 1
     assert (tmp_path / "2024/02/image.heic").is_file()
     assert run_chain(remote, chain, dry_run=True).unchanged == 1

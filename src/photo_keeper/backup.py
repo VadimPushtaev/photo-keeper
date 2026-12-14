@@ -15,7 +15,7 @@ from photo_keeper.config import ChainConfig, StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
 from photo_keeper.locking import chain_lock
-from photo_keeper.media import capture_year, read_media_info
+from photo_keeper.media.media_reader import MediaReader
 from photo_keeper.organize import (
     LocalStepProcessor,
     SortedCopy,
@@ -23,7 +23,8 @@ from photo_keeper.organize import (
     clean_raw,
     local_snapshot,
 )
-from photo_keeper.rclone import Rclone, RemoteFile
+from photo_keeper.remote.rclone import Rclone
+from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.file_publisher import FilePublisher
 from photo_keeper.storage.local_storage import LocalStorage
 from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
@@ -83,11 +84,11 @@ def _target(step: StepConfig, entry: RemoteFile, path: Path) -> Path:
     year = month = None
     if step.date_source == "capture":
         if "{month}" in output.fields:
-            captured = read_media_info(path).capture_date
+            captured = MediaReader.read(path).capture_date
             if captured is not None:
                 year, month = captured.year, captured.month
         else:
-            year = capture_year(path)
+            year = MediaReader.capture_year(path)
     if year is None:
         if entry.modified is None:
             raise KeeperError(f"No usable date for {entry.path}.")
@@ -217,7 +218,7 @@ def _copy_batch(
         staging = Path(folder)
         batch_failed = False
         try:
-            client.download_batch(source, entries, staging)
+            client.download_batch(source=source, entries=entries, target=staging)
         except KeeperError as exc:
             batch_failed = True
             logger.warning("rclone batch reported an error: %s", exc)
@@ -248,7 +249,7 @@ def _copy_batch(
 def _delete_source_batch(client: Rclone, source: str, paths: list[Path], result: RunResult) -> bool:
     logger.info("Deleting %d verified files from %s.", len(paths), source)
     try:
-        client.delete_files(source, paths)
+        client.delete_files(source=source, paths=paths)
     except (KeeperError, OSError) as exc:
         result.failed += 1
         logger.error("Source cleanup failed for %s: %s", source, exc)
@@ -326,7 +327,7 @@ def _copy_remote(
     root = step.destination.root
     archive = ArchiveLookup(step.destination)
     pending = []
-    upstream = client.list_files(source, step.recursive)
+    upstream = client.list_files(source=source, recursive=step.recursive)
     # Keep the full listing for presence checks by downstream cleanup.
     for entry in _within_window(step, upstream):
         try:
@@ -377,7 +378,7 @@ class ExecutedStep:
         if isinstance(self.source, str):
             if dry_run and self.remote_files is not None:
                 return self.remote_files
-            return self.client.list_files(self.source, self.step.recursive)
+            return self.client.list_files(source=self.source, recursive=self.step.recursive)
         return list(local_snapshot(self.client, self.source, recursive=self.step.recursive))
 
 

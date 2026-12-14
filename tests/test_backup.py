@@ -17,6 +17,7 @@ from photo_keeper.config import DeletionConfig, StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
 from photo_keeper.locking import chain_lock
+from photo_keeper.media.media_reader import MediaReader
 
 from .conftest import reference_hash
 
@@ -31,7 +32,7 @@ def assert_no_staging(chain):
 
 def test_capture_year_takes_priority_and_rerun_reads_local_metadata(remote, chain, monkeypatch):
     capture = Mock(return_value=2022)
-    monkeypatch.setattr(backup, "capture_year", capture)
+    monkeypatch.setattr(MediaReader, "capture_year", capture)
     entry = remote.add()
     result = run_chain(remote, chain)
     target = target_path(chain, 2022)
@@ -48,7 +49,7 @@ def test_capture_year_takes_priority_and_rerun_reads_local_metadata(remote, chai
 def test_modified_mode_does_not_read_capture_metadata(remote, chain, monkeypatch):
     remote.add(modified=datetime(2025, 1, 1))
     capture = Mock(side_effect=AssertionError("unexpected metadata read"))
-    monkeypatch.setattr(backup, "capture_year", capture)
+    monkeypatch.setattr(MediaReader, "capture_year", capture)
     chain = replace(chain, date_source="modified", recursive=False)
     assert run_chain(remote, chain).copied == 1
     assert run_chain(remote, chain).unchanged == 1
@@ -66,7 +67,7 @@ def test_missing_date_does_not_write_into_a_guessed_year(remote, chain):
 
 def test_capture_date_can_be_used_without_modification_date(remote, chain, monkeypatch):
     remote.add(modified=None)
-    monkeypatch.setattr(backup, "capture_year", lambda path: 2024)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda path: 2024)
     assert run_chain(remote, chain).copied == 1
     assert target_path(chain, 2024).is_file()
 
@@ -127,7 +128,7 @@ def test_rechecks_local_file_after_metadata_places_it_in_another_year(remote, ch
     original = target_path(chain)
     original.parent.mkdir(parents=True)
     original.write_bytes(b"photo contents")
-    monkeypatch.setattr(backup, "capture_year", lambda path: 2023)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda path: 2023)
     assert run_chain(remote, chain).copied == 1
     assert target_path(chain, 2023).exists()
     assert original.exists()
@@ -377,9 +378,9 @@ def test_deleting_a_folder_inside_an_active_output_is_rejected(remote, chain, ex
         name="fixed",
         steps=(
             StepConfig(
-                "copy",
-                Layout(nested / "subfolder"),
-                Layout(chain.destination / "fixed"),
+                kind="copy",
+                source=Layout(nested / "subfolder"),
+                destination=Layout(chain.destination / "fixed"),
                 delete_source=True,
             ),
         ),
@@ -418,7 +419,11 @@ def test_local_input_cannot_be_read_while_another_chain_writes_it(remote, chain)
     other = replace(
         chain,
         name="local",
-        steps=(StepConfig("copy", Layout(target_path(chain).parent), Layout(output)),),
+        steps=(
+            StepConfig(
+                kind="copy", source=Layout(target_path(chain).parent), destination=Layout(output)
+            ),
+        ),
     )
     with chain_lock(chain.name, chain.resolved_steps()):
         with pytest.raises(KeeperError, match="using an overlapping path"):

@@ -11,7 +11,8 @@ from unittest.mock import Mock
 import pytest
 
 from photo_keeper.errors import KeeperError
-from photo_keeper.layout import Folder, Layout, _lib
+from photo_keeper.layout import Folder, Layout
+from photo_keeper.layout.binding import library
 
 
 def test_native_template_preserves_posix_names_and_integer_precision():
@@ -105,7 +106,7 @@ def test_folder_walk_treats_invalid_literal_as_absent(tmp_path, name):
 
 
 def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_path):
-    assert _lib.path.name == "libPhotoKeeper.so" and _lib.path.is_file()
+    assert library.path.name == "libPhotoKeeper.so" and library.path.is_file()
     template = tmp_path / "{year}/{month}"
     layout = Layout(path=template)
     assert layout.root == tmp_path  # Materialize the native handle before pickling.

@@ -6,9 +6,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from photo_keeper.backup import run_chain
-from photo_keeper.config import ConfigError, load_config
+from photo_keeper.config import ConfigError, ConfigLoader
 from photo_keeper.errors import KeeperError
-from photo_keeper.rclone import Rclone
+from photo_keeper.remote.rclone import Rclone
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +52,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def execute(args: argparse.Namespace) -> int:
     if args.command == "login":
-        config_file = load_config(args.config).rclone_config if args.config.exists() else None
-        Rclone(config_file).configure()
+        config_file = ConfigLoader.load(args.config).rclone_config if args.config.exists() else None
+        Rclone(config_file=config_file).configure()
         return 0
 
-    config = load_config(args.config)
+    config = ConfigLoader.load(args.config)
 
     if args.command == "check-config":
         print(f"Configuration valid: {len(config.chains)} chain(s).")
@@ -75,7 +75,7 @@ def execute(args: argparse.Namespace) -> int:
         logger.error("Chain %r is disabled.", chain.name)
         return 2
 
-    result = run_chain(Rclone(config.rclone_config), chain, dry_run=args.dry_run)
+    result = run_chain(Rclone(config_file=config.rclone_config), chain, dry_run=args.dry_run)
     print(
         f"{'Dry run' if args.dry_run else 'Run'} {chain.name}: "
         f"copied={result.copied}, unchanged={result.unchanged}, planned={result.planned}, "

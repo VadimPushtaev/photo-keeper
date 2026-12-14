@@ -13,8 +13,9 @@ from pathlib import Path
 from photo_keeper.config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
-from photo_keeper.media import read_media_info
-from photo_keeper.rclone import Rclone, RemoteFile
+from photo_keeper.media.media_reader import MediaReader
+from photo_keeper.remote.rclone import Rclone
+from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.file_publisher import FilePublisher
 from photo_keeper.storage.local_storage import LocalStorage
 from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
@@ -136,7 +137,7 @@ class LocalStepProcessor:
         inspect_date = self.step.date_source == "capture" and any(
             layout.fields for layout in self.step.outputs
         )
-        media = read_media_info(item.path) if inspect_camera or inspect_date else None
+        media = MediaReader.read(item.path) if inspect_camera or inspect_date else None
         captured = media.capture_date if media and inspect_date else None
         stamp = captured or datetime.fromtimestamp(modified, UTC)
         output = self.step.destination
@@ -180,10 +181,10 @@ def local_snapshot(
     for item in local_files(layouts, recursive=recursive):
         LocalStorage.check_path(root=item.layout.root, path=item.path)
         yield RemoteFile(
-            item.relative,
-            item.path.stat().st_size,
-            None,
-            ("sha256", LocalStorage().digest(path=item.path, kind="sha256")),
+            path=item.relative,
+            size=item.path.stat().st_size,
+            modified=None,
+            checksum=("sha256", LocalStorage().digest(path=item.path, kind="sha256")),
         )
 
 

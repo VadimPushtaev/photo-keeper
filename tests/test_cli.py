@@ -61,7 +61,7 @@ def test_login_uses_default_rclone_config_if_photo_keeper_config_is_missing(monk
     rclone = Mock()
     monkeypatch.setattr(cli, "Rclone", rclone)
     assert main(["--config", str(tmp_path / "absent.toml"), "login"]) == 0
-    rclone.assert_called_once_with(None)
+    rclone.assert_called_once_with(config_file=None)
     rclone.return_value.configure.assert_called_once_with()
 
 
@@ -71,7 +71,7 @@ def test_login_uses_custom_rclone_config(monkeypatch, tmp_path):
     config = tmp_path / "config.toml"
     config.write_text('[rclone]\nconfig_file = "secrets/rclone.conf"')
     assert main(["--config", str(config), "login"]) == 0
-    rclone.assert_called_once_with(tmp_path / "secrets/rclone.conf")
+    rclone.assert_called_once_with(config_file=tmp_path / "secrets/rclone.conf")
     rclone.return_value.configure.assert_called_once_with()
 
 
