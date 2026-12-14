@@ -1,41 +1,71 @@
 import hashlib
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypedDict, Unpack, override
 
 from photo_keeper.errors import KeeperError
+from photo_keeper.remote.rclone import Rclone
 from photo_keeper.remote.remote_file import RemoteFile
 
 
-class FakeRclone:
-    def __init__(self):
-        self.entries = []
-        self.payloads = {}
-        self.downloads = []
-        self.batches = []
-        self.list_calls = []
-        self.removed = []
+class FileMetadata(TypedDict, total=False):
+    size: int
+    modified: datetime | None
+    checksum: tuple[str, str] | None
 
-    def add(self, *, path="photo.jpg", data=b"photo contents", **overrides):
+
+class FakeRclone(Rclone):
+    def __init__(self) -> None:
+        super().__init__()
+        self.entries: list[RemoteFile] = []
+        self.payloads: dict[Path, bytes | BaseException] = {}
+        self.downloads: list[tuple[str, Path]] = []
+        self.batches: list[tuple[Path, ...]] = []
+        self.list_calls: list[tuple[str, bool]] = []
+        self.removed: list[Path] = []
+
+    @override
+    def with_request_limit(self, requests_per_second: float) -> Rclone:
+        raise AssertionError("Supply the scoped fake client in tests that set a request limit")
+
+    @override
+    def _run(
+        self, *arguments: str, inherit_output: bool = False, input_text: str | None = None
+    ) -> str:
+        raise AssertionError(f"Unexpected rclone command in test: {arguments}")
+
+    def add(
+        self,
+        *,
+        path: str | Path = "photo.jpg",
+        data: bytes = b"photo contents",
+        **overrides: Unpack[FileMetadata],
+    ) -> RemoteFile:
         path = Path(path)
-        metadata = {
-            "path": path,
-            "size": len(data),
-            "modified": datetime(2025, 6, 15, 12, tzinfo=UTC),
-            "checksum": ("sha256", hashlib.sha256(data).hexdigest()),
-        }
-        self.entries.append(RemoteFile(**(metadata | overrides)))
+        self.entries.append(
+            RemoteFile(
+                path=path,
+                size=overrides.get("size", len(data)),
+                modified=overrides.get("modified", datetime(2025, 6, 15, 12, tzinfo=UTC)),
+                checksum=overrides.get("checksum", ("sha256", hashlib.sha256(data).hexdigest())),
+            )
+        )
         self.payloads[path] = data
         return self.entries[-1]
 
-    def list_files(self, *, source, recursive):
+    @override
+    def list_files(self, *, source: str, recursive: bool) -> list[RemoteFile]:
         self.list_calls.append((source, recursive))
         return list(self.entries)
 
-    def delete_files(self, *, source, paths):
+    @override
+    def delete_files(self, *, source: str, paths: Sequence[Path]) -> None:
         self.removed.extend(paths)
         self.entries = [entry for entry in self.entries if entry.path not in paths]
 
-    def download_batch(self, *, source, entries, target):
+    @override
+    def download_batch(self, *, source: str, entries: Sequence[RemoteFile], target: Path) -> None:
         self.batches.append(tuple(entry.path for entry in entries))
         failed = False
         for entry in entries:
@@ -53,7 +83,8 @@ class FakeRclone:
         if failed:
             raise KeeperError("rclone copy failed")
 
-    def hashsum(self, *, kind, path):
+    @override
+    def hashsum(self, *, kind: str, path: Path) -> str:
         if kind == "mailru":
             data = path.read_bytes()
             if len(data) <= 20:

@@ -5,31 +5,35 @@ from unittest.mock import Mock
 import pytest
 
 from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.chain_config import ChainConfig
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_loader import ConfigLoader
 from photo_keeper.layout import Layout
 from photo_keeper.media.media_info import MediaInfo
 from photo_keeper.media.media_reader import MediaReader
+from tests.fake_rclone import FakeRclone
 
 CHAIN = '[[chains]]\nname = "example"\nenabled = true\n'
 COPY = '[[chains.steps]]\ntype = "copy"\n'
 ORGANIZE = '[[chains.steps]]\ntype = "organize"\n'
 
 
-def configure(root: Path, settings: str):
+def configure(root: Path, settings: str) -> ChainConfig:
     path = root / "settings.toml"
     path.write_text(CHAIN + settings.replace("ROOT", str(root)), encoding="utf-8")
     return ConfigLoader.load(path).chains[0]
 
 
-def fixture_file(directory: Path, name: str, payload: bytes):
+def fixture_file(directory: Path, name: str, payload: bytes) -> Path:
     path = directory / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(payload)
     return path
 
 
-def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, remote, monkeypatch):
+def test_remote_then_local_routes_pics_and_screenshots_at_year_level(
+    tmp_path: Path, remote: FakeRclone, monkeypatch: pytest.MonkeyPatch
+) -> None:
     chain = configure(
         tmp_path,
         COPY
@@ -51,7 +55,7 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
     old = fixture_file(tmp_path / "2025/Phone/08/screenshot", "screen.PNG", b"previous archive")
     monkeypatch.setattr(MediaReader, "capture_year", lambda _: 2025)
 
-    def metadata(path):
+    def metadata(path: Path) -> MediaInfo:
         camera = next(camera for name, (_, camera) in files.items() if Path(name).name == path.name)
         return MediaInfo(capture_date=date(2025, 8, 30), has_camera=camera)
 
@@ -68,7 +72,9 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
 
 
 @pytest.mark.parametrize("delete_origin", [True, False])
-def test_three_local_steps_use_checked_output_and_cleanup_in_order(tmp_path, remote, delete_origin):
+def test_three_local_steps_use_checked_output_and_cleanup_in_order(
+    tmp_path: Path, remote: FakeRclone, delete_origin: bool
+) -> None:
     original = fixture_file(tmp_path / "inbox", "trip.mov", b"video")
     chain = configure(
         tmp_path,
@@ -94,7 +100,9 @@ def test_three_local_steps_use_checked_output_and_cleanup_in_order(tmp_path, rem
     assert (tmp_path / "final/trip.mov").read_bytes() == b"video"
 
 
-def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_path, remote):
+def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(
+    tmp_path: Path, remote: FakeRclone
+) -> None:
     original = fixture_file(tmp_path / "inbox", "first-name.heic", b"content")
     remote.add(path="other-name.heic", data=b"content")
     chain = configure(
@@ -110,7 +118,9 @@ def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_pat
     assert remote.entries
 
 
-def test_request_limit_stays_with_its_step_during_copy_and_cleanup(tmp_path, remote, monkeypatch):
+def test_request_limit_stays_with_its_step_during_copy_and_cleanup(
+    tmp_path: Path, remote: FakeRclone, monkeypatch: pytest.MonkeyPatch
+) -> None:
     limited = type(remote)()
     limited.add(path="mailru.jpg", data=b"mailru photo")
     remote.add(path="dropbox.jpg", data=b"dropbox photo")
@@ -137,7 +147,7 @@ def test_request_limit_stays_with_its_step_during_copy_and_cleanup(tmp_path, rem
 
 
 @pytest.mark.parametrize("value", ["true", "0", "-0.5", '"1"', "inf", "nan", str(10**400)])
-def test_request_limit_requires_positive_finite_number(tmp_path, value):
+def test_request_limit_requires_positive_finite_number(tmp_path: Path, value: str) -> None:
     with pytest.raises(ConfigError, match="requests_per_second must be a positive finite number"):
         configure(
             tmp_path,
@@ -146,7 +156,7 @@ def test_request_limit_requires_positive_finite_number(tmp_path, value):
         )
 
 
-def test_request_limit_allows_fractional_rate(tmp_path):
+def test_request_limit_allows_fractional_rate(tmp_path: Path) -> None:
     chain = configure(
         tmp_path,
         COPY + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/out"\nrequests_per_second = 0.5\n',
@@ -154,7 +164,9 @@ def test_request_limit_allows_fractional_rate(tmp_path):
     assert chain.resolved_steps()[0].requests_per_second == 0.5
 
 
-def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
+def test_remote_copy_can_use_both_year_and_month(
+    tmp_path: Path, remote: FakeRclone, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add(path="image.heic")
     chain = configure(
         tmp_path,
@@ -169,7 +181,9 @@ def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
 
 
 @pytest.mark.parametrize("kind", ["organize", "sort"])
-def test_local_organize_preview_preserves_source_when_output_does_not_exist(tmp_path, remote, kind):
+def test_local_organize_preview_preserves_source_when_output_does_not_exist(
+    tmp_path: Path, remote: FakeRclone, kind: str
+) -> None:
     origin = fixture_file(tmp_path / "inbox", "top.mov", b"video")
     fixture_file(tmp_path / "inbox", "nested/hidden.mov", b"nested video")
     chain = configure(
@@ -251,12 +265,14 @@ def test_local_organize_preview_preserves_source_when_output_does_not_exist(tmp_
         ),
     ],
 )
-def test_step_configuration_rejects_invalid_or_unsafe_layout(tmp_path, settings, match):
+def test_step_configuration_rejects_invalid_or_unsafe_layout(
+    tmp_path: Path, settings: str, match: str
+) -> None:
     with pytest.raises(ConfigError, match=match):
         configure(tmp_path, settings)
 
 
-def test_path_template_ignores_noncalendar_folders_and_symlinks(tmp_path):
+def test_path_template_ignores_noncalendar_folders_and_symlinks(tmp_path: Path) -> None:
     for relative in ("2024/01", "2025/12", "2025/13", "2025/3", "2026/10"):
         (tmp_path / relative).mkdir(parents=True)
     (tmp_path / "2020").symlink_to(tmp_path / "2024")

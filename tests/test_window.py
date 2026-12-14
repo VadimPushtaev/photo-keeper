@@ -7,17 +7,21 @@ from pathlib import Path
 import pytest
 
 from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.chain_config import ChainConfig
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_loader import ConfigLoader
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
 from photo_keeper.remote.rclone import Rclone
+from tests.fake_rclone import FakeRclone
 
 BOUNDS = "modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-01T00:00:00+03:00"
 REMOTE = 'from = { rclone = "cloud:Camera Uploads" }'
 
 
-def configure(root, *, source=REMOTE, bounds=BOUNDS, delete=False):
+def configure(
+    root: Path, *, source: str = REMOTE, bounds: str = BOUNDS, delete: bool = False
+) -> ChainConfig:
     path = root / "config.toml"
     path.write_text(
         '[[chains]]\nname = "window"\nenabled = true\n'
@@ -40,17 +44,19 @@ def configure(root, *, source=REMOTE, bounds=BOUNDS, delete=False):
         (BOUNDS.replace("2025-07-01T00:00:00+03:00", "2025-04-30T20:59:59Z"), "precede"),
     ],
 )
-def test_window_requires_ordered_offset_datetimes(tmp_path, bounds, reason):
+def test_window_requires_ordered_offset_datetimes(tmp_path: Path, bounds: str, reason: str) -> None:
     with pytest.raises(ConfigError, match=reason):
         configure(tmp_path, bounds=bounds)
 
 
-def test_window_rejects_local_sources(tmp_path):
+def test_window_rejects_local_sources(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="requires a copy step with from.rclone"):
         configure(tmp_path, source=f'from = {{ local = "{tmp_path}/input" }}')
 
 
-def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(tmp_path, remote, caplog):
+def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(
+    tmp_path: Path, remote: FakeRclone, caplog: pytest.LogCaptureFixture
+) -> None:
     chain = configure(tmp_path)
     stamps = {
         "too-early.jpg": "2025-04-30T20:59:59Z",
@@ -80,7 +86,9 @@ def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(tmp_pa
     assert len(remote.downloads) == 3
 
 
-def test_source_cleanup_leaves_even_verified_files_outside_window(tmp_path, remote):
+def test_source_cleanup_leaves_even_verified_files_outside_window(
+    tmp_path: Path, remote: FakeRclone
+) -> None:
     chain = configure(tmp_path, delete=True)
     content = b"already backed up"
     for name, stamp in [
@@ -97,7 +105,9 @@ def test_source_cleanup_leaves_even_verified_files_outside_window(tmp_path, remo
     assert remote.removed == [Path("eligible.jpg")]
 
 
-def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(tmp_path, remote):
+def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(
+    tmp_path: Path, remote: FakeRclone
+) -> None:
     chain = configure(tmp_path)
     content = b"file from an earlier import"
     remote.add(
@@ -121,7 +131,7 @@ def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(tmp_
     assert (tmp_path / "archive/excluded.jpg").read_bytes() == content
 
 
-def test_mailru_hash_mismatch_prevents_publication(tmp_path, remote):
+def test_mailru_hash_mismatch_prevents_publication(tmp_path: Path, remote: FakeRclone) -> None:
     chain = configure(tmp_path)
     remote.add(
         path="bad.jpg",
@@ -135,7 +145,7 @@ def test_mailru_hash_mismatch_prevents_publication(tmp_path, remote):
 
 
 @pytest.mark.skipif(not shutil.which("rclone"), reason="Requires rclone")
-def test_installed_rclone_computes_mailru_hashes(tmp_path):
+def test_installed_rclone_computes_mailru_hashes(tmp_path: Path) -> None:
     path = tmp_path / "filename with spaces.HEIC"
     for content in (b"", b"small", b"12345678901234567890", b"photo bytes" * 12):
         path.write_bytes(content)

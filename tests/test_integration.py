@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 import zlib
+from pathlib import Path
 
 import pytest
 
@@ -21,7 +22,9 @@ def png_chunk(kind: bytes, data: bytes) -> bytes:
     not shutil.which("rclone") or not shutil.which("exiftool"),
     reason="Requires rclone and ExifTool",
 )
-def test_real_local_rclone_remote_and_capture_year(tmp_path, capfd, caplog):
+def test_real_local_rclone_remote_and_capture_year(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+) -> None:
     inbox = tmp_path / "Camera Uploads"
     nested = inbox / "Поездка"
     nested.mkdir(parents=True)
@@ -80,7 +83,9 @@ def test_real_local_rclone_remote_and_capture_year(tmp_path, capfd, caplog):
 
 
 @pytest.mark.skipif(not shutil.which("rclone"), reason="Requires rclone")
-def test_chain_organize_and_cleanup_with_a_real_local_rclone_remote(tmp_path, capfd):
+def test_chain_organize_and_cleanup_with_a_real_local_rclone_remote(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     remote = tmp_path / "remote"
     nested = remote / "Camera Uploads" / "trip"
     nested.mkdir(parents=True)

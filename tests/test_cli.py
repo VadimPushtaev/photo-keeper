@@ -1,13 +1,15 @@
-from argparse import Namespace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper import command_line
+from photo_keeper.chain.runner import ChainRunner
 from photo_keeper.cli import main
+from photo_keeper.command_args import CommandArgs
 from photo_keeper.command_line import CommandLine
 from photo_keeper.errors import KeeperError
+from tests.fake_rclone import FakeRclone
 
 
 @pytest.fixture
@@ -22,13 +24,13 @@ def config_path(tmp_path: Path) -> Path:
     return path
 
 
-def test_main__check_config(config_path, capsys):
+def test_main__check_config(config_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--config", str(config_path), "check-config"]) == 0
     assert "Configuration valid: 2 chain(s)." in capsys.readouterr().out
 
 
 class TestCommandLine:
-    def test_init(self):
+    def test_init(self) -> None:
         args = CommandLine().parser.parse_args(["run", "phone", "--dry-run"])
         assert vars(args) == {
             "command": "run",
@@ -37,30 +39,34 @@ class TestCommandLine:
             "config": Path("config.toml"),
         }
 
-    def test_run__invalid_config(self, tmp_path, caplog):
+    def test_run__invalid_config(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         missing = tmp_path / "missing.toml"
         assert CommandLine().run(["--config", str(missing), "check-config"]) == 2
         assert str(missing) in caplog.text
 
-    def test__execute__list_chains(self, config_path, capsys):
-        assert CommandLine._execute(Namespace(command="list-chains", config=config_path)) == 0
+    def test__execute__list_chains(
+        self, config_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        assert CommandLine._execute(CommandArgs(command="list-chains", config=config_path)) == 0
         assert capsys.readouterr().out == "first\tenabled\nsecond\tdisabled\n"
 
 
-def test_list_chains(config_path, capsys):
+def test_list_chains(config_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--config", str(config_path), "list-chains"]) == 0
     assert capsys.readouterr().out == "first\tenabled\nsecond\tdisabled\n"
 
 
 @pytest.mark.parametrize("name", ["second", "missing"])
-def test_unknown_and_disabled_chains_do_not_create_a_cloud_client(config_path, monkeypatch, name):
+def test_unknown_and_disabled_chains_do_not_create_a_cloud_client(
+    config_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     rclone = Mock()
     monkeypatch.setattr(command_line, "Rclone", rclone)
     assert main(["--config", str(config_path), "run", name]) == 2
     rclone.assert_not_called()
 
 
-def test_bad_config_returns_error(tmp_path, caplog):
+def test_bad_config_returns_error(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     assert main(["--config", str(tmp_path / "absent.toml"), "check-config"]) == 2
     assert "Cannot load" in caplog.text
 
@@ -73,13 +79,21 @@ def test_bad_config_returns_error(tmp_path, caplog):
         (KeyboardInterrupt(), 130),
     ],
 )
-def test_runtime_failures_return_exit_codes(config_path, monkeypatch, caplog, error, code):
-    monkeypatch.setattr(command_line.ChainRunner, "run", Mock(side_effect=error))
+def test_runtime_failures_return_exit_codes(
+    config_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: BaseException,
+    code: int,
+) -> None:
+    monkeypatch.setattr(ChainRunner, "run", Mock(side_effect=error))
     assert main(["--config", str(config_path), "run", "first"]) == code
     assert "Traceback" not in caplog.text
 
 
-def test_login_uses_default_rclone_config_if_photo_keeper_config_is_missing(monkeypatch, tmp_path):
+def test_login_uses_default_rclone_config_if_photo_keeper_config_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     rclone = Mock()
     monkeypatch.setattr(command_line, "Rclone", rclone)
     assert main(["--config", str(tmp_path / "absent.toml"), "login"]) == 0
@@ -87,7 +101,7 @@ def test_login_uses_default_rclone_config_if_photo_keeper_config_is_missing(monk
     rclone.return_value.configure.assert_called_once_with()
 
 
-def test_login_uses_custom_rclone_config(monkeypatch, tmp_path):
+def test_login_uses_custom_rclone_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     rclone = Mock()
     monkeypatch.setattr(command_line, "Rclone", rclone)
     config = tmp_path / "config.toml"
@@ -97,7 +111,12 @@ def test_login_uses_custom_rclone_config(monkeypatch, tmp_path):
     rclone.return_value.configure.assert_called_once_with()
 
 
-def test_cli_dry_run_copy_and_rerun(config_path, remote, monkeypatch, capsys):
+def test_cli_dry_run_copy_and_rerun(
+    config_path: Path,
+    remote: FakeRclone,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     remote.add()
     monkeypatch.setattr(command_line, "Rclone", Mock(return_value=remote))
     args = ["--config", str(config_path), "run", "first"]
@@ -113,7 +132,12 @@ def test_cli_dry_run_copy_and_rerun(config_path, remote, monkeypatch, capsys):
     assert len(remote.downloads) == 1
 
 
-def test_cli_reports_failed_file_count(config_path, remote, monkeypatch, capsys):
+def test_cli_reports_failed_file_count(
+    config_path: Path,
+    remote: FakeRclone,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     remote.add(size=1)
     monkeypatch.setattr(command_line, "Rclone", Mock(return_value=remote))
     assert main(["--config", str(config_path), "run", "first"]) == 1
