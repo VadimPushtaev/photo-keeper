@@ -57,24 +57,26 @@ class ChainRunner:
     def _execute(
         self, *, step: StepConfig, previous: tuple[Layout, ...], result: RunResult, dry_run: bool
     ) -> ExecutedStep:
-        source = step.source
-        if source == "previous":
+        source: str | tuple[Layout, ...]
+        if isinstance(step.source, Layout):
+            source = (step.source,)
+        elif step.source == "previous":
             source = previous
-        elif isinstance(source, Layout):
-            source = (source,)
+        else:
+            source = step.source
 
         step_client = self.client
         if step.requests_per_second is not None:
             step_client = self.client.with_request_limit(step.requests_per_second)
         run = ExecutedStep(step=step, source=source, client=step_client)
         if isinstance(source, str):
-            processor = RemoteStepProcessor(
+            remote_processor = RemoteStepProcessor(
                 client=step_client, step=step, batch_size=self.batch_size
             )
-            run.remote_files = processor.run(source=source, result=result, dry_run=dry_run)
+            run.remote_files = remote_processor.run(source=source, result=result, dry_run=dry_run)
         else:
-            processor = LocalStepProcessor(step=step)
-            copies = processor.run(sources=source, dry_run=dry_run)
+            local_processor = LocalStepProcessor(step=step)
+            copies = local_processor.run(sources=source, dry_run=dry_run)
             run.local_copies = copies.copies
             result.record_local(kind=step.kind, copies=copies)
         return run
@@ -89,10 +91,10 @@ class ChainRunner:
                 ]
                 if isinstance(run.source, str):
                     entries = run.snapshot(dry_run=dry_run)
-                    cleanup = RemoteCleanup(
+                    remote_cleanup = RemoteCleanup(
                         client=run.client, step=run.step, batch_size=self.batch_size
                     )
-                    cleanup.run(
+                    remote_cleanup.run(
                         source=run.source,
                         entries=entries,
                         result=result,
@@ -100,8 +102,10 @@ class ChainRunner:
                         upstream=upstream,
                     )
                 elif run.local_copies:
-                    cleanup = LocalCleanup(client=run.client, upstream=upstream)
-                    deleted, planned, failed = cleanup.run(copies=run.local_copies, dry_run=dry_run)
+                    local_cleanup = LocalCleanup(client=run.client, upstream=upstream)
+                    deleted, planned, failed = local_cleanup.run(
+                        copies=run.local_copies, dry_run=dry_run
+                    )
                     result.raw_deleted += deleted
                     result.raw_delete_planned += planned
                     result.failed += failed

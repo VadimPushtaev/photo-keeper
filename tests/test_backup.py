@@ -2,7 +2,9 @@ import fcntl
 import hashlib
 import json
 import os
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -12,26 +14,36 @@ from unittest.mock import Mock
 import pytest
 
 from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.chain_config import ChainConfig
 from photo_keeper.config.deletion_config import DeletionConfig
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
 from photo_keeper.locking.run_locks import RunLocks
 from photo_keeper.media.media_reader import MediaReader
+from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.local_storage import LocalStorage
+from tests.fake_rclone import FakeRclone
 
 from .reference_hash import reference_hash
 
 
-def target_path(chain, year=2025, name="photo.jpg"):
-    return chain.destination / str(year) / chain.subdirectory / name
+def archive_root(chain: ChainConfig) -> Path:
+    assert chain.destination is not None
+    return chain.destination
 
 
-def assert_no_staging(chain):
-    assert not list(chain.destination.glob(".photo-keeper-*"))
+def target_path(chain: ChainConfig, year: int = 2025, name: str = "photo.jpg") -> Path:
+    return archive_root(chain) / str(year) / chain.subdirectory / name
 
 
-def test_capture_year_takes_priority_and_rerun_reads_local_metadata(remote, chain, monkeypatch):
+def assert_no_staging(chain: ChainConfig) -> None:
+    assert not list(archive_root(chain).glob(".photo-keeper-*"))
+
+
+def test_capture_year_takes_priority_and_rerun_reads_local_metadata(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     capture = Mock(return_value=2022)
     monkeypatch.setattr(MediaReader, "capture_year", capture)
     entry = remote.add()
@@ -39,6 +51,7 @@ def test_capture_year_takes_priority_and_rerun_reads_local_metadata(remote, chai
     target = target_path(chain, 2022)
     assert result.copied == 1
     assert target.read_bytes() == b"photo contents"
+    assert entry.modified is not None
     assert target.stat().st_mtime == entry.modified.timestamp()
     assert capture.call_args.args[0].name == "photo.jpg"
     assert ChainRunner(client=remote).run(chain=chain).unchanged == 1
@@ -47,7 +60,9 @@ def test_capture_year_takes_priority_and_rerun_reads_local_metadata(remote, chai
     assert_no_staging(chain)
 
 
-def test_modified_mode_does_not_read_capture_metadata(remote, chain, monkeypatch):
+def test_modified_mode_does_not_read_capture_metadata(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add(modified=datetime(2025, 1, 1))
     capture = Mock(side_effect=AssertionError("unexpected metadata read"))
     monkeypatch.setattr(MediaReader, "capture_year", capture)
@@ -58,10 +73,12 @@ def test_modified_mode_does_not_read_capture_metadata(remote, chain, monkeypatch
     assert remote.list_calls == [("cloud:Camera Uploads", False)] * 2
 
 
-def test_missing_date_does_not_write_into_a_guessed_year(remote, chain):
+def test_missing_date_does_not_write_into_a_guessed_year(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     remote.add(modified=None)
     assert ChainRunner(client=remote).run(chain=chain).failed == 1
-    assert not list(chain.destination.glob("[0-9]*"))
+    assert not list(archive_root(chain).glob("[0-9]*"))
     assert_no_staging(chain)
     assert (
         ChainRunner(client=remote)
@@ -71,7 +88,9 @@ def test_missing_date_does_not_write_into_a_guessed_year(remote, chain):
     )
 
 
-def test_capture_date_can_be_used_without_modification_date(remote, chain, monkeypatch):
+def test_capture_date_can_be_used_without_modification_date(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add(modified=None)
     monkeypatch.setattr(MediaReader, "capture_year", lambda path: 2024)
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
@@ -79,7 +98,9 @@ def test_capture_date_can_be_used_without_modification_date(remote, chain, monke
 
 
 @pytest.mark.parametrize("kind", ["sha256", "sha1", "md5", "dropbox", "quickxor", None])
-def test_hashes_across_backends_and_hashless_comparison(remote, chain, kind):
+def test_hashes_across_backends_and_hashless_comparison(
+    remote: FakeRclone, chain: ChainConfig, kind: str | None
+) -> None:
     data = b"photo contents"
     if kind is None:
         checksum = None
@@ -95,19 +116,22 @@ def test_hashes_across_backends_and_hashless_comparison(remote, chain, kind):
     assert len(remote.downloads) == (2 if kind is None else 1)
 
 
-def test_unknown_size_can_be_copied_and_compared(remote, chain):
+def test_unknown_size_can_be_copied_and_compared(remote: FakeRclone, chain: ChainConfig) -> None:
     remote.add(size=-1)
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
     assert ChainRunner(client=remote).run(chain=chain).unchanged == 1
 
 
-def test_same_size_different_content_preserves_old_file_and_is_repeatable(remote, chain):
+def test_same_size_different_content_preserves_old_file_and_is_repeatable(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     entry = remote.add()
     original = target_path(chain)
     original.parent.mkdir(parents=True)
     old_bytes = b"x" * entry.size
     original.write_bytes(old_bytes)
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
+    assert entry.checksum is not None
     alternate = original.with_name(f"photo--{entry.checksum[1]}.jpg")
     assert alternate.read_bytes() == b"photo contents"
     assert original.read_bytes() == old_bytes
@@ -117,11 +141,12 @@ def test_same_size_different_content_preserves_old_file_and_is_repeatable(remote
     assert len(remote.downloads) == 1
 
 
-def test_conflicting_alternate_is_preserved(remote, chain):
+def test_conflicting_alternate_is_preserved(remote: FakeRclone, chain: ChainConfig) -> None:
     entry = remote.add()
     original = target_path(chain)
     original.parent.mkdir(parents=True)
     original.write_bytes(b"old")
+    assert entry.checksum is not None
     alternate = original.with_name(f"photo--{entry.checksum[1]}.jpg")
     alternate.write_bytes(b"conflict")
     assert ChainRunner(client=remote).run(chain=chain).failed == 1
@@ -129,7 +154,9 @@ def test_conflicting_alternate_is_preserved(remote, chain):
     assert_no_staging(chain)
 
 
-def test_rechecks_local_file_after_metadata_places_it_in_another_year(remote, chain, monkeypatch):
+def test_rechecks_local_file_after_metadata_places_it_in_another_year(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add()
     original = target_path(chain)
     original.parent.mkdir(parents=True)
@@ -140,7 +167,7 @@ def test_rechecks_local_file_after_metadata_places_it_in_another_year(remote, ch
     assert original.exists()
 
 
-def test_unicode_and_source_subfolders(remote, chain):
+def test_unicode_and_source_subfolders(remote: FakeRclone, chain: ChainConfig) -> None:
     chain = replace(chain, subdirectory="Камера/__raw__")
     remote.add(path="Поездка/снимок.jpg")
     remote.add(path="Дом/снимок.jpg", data=b"other")
@@ -152,26 +179,28 @@ def test_unicode_and_source_subfolders(remote, chain):
 @pytest.mark.parametrize(
     "name", ["video.MOV", "image.HEIC", "image.RAW", "notes.xmp", ".hidden", "-option"]
 )
-def test_raw_copy_accepts_all_file_types(remote, chain, name):
+def test_raw_copy_accepts_all_file_types(remote: FakeRclone, chain: ChainConfig, name: str) -> None:
     remote.add(path=name, data=b"")
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
     assert target_path(chain, name=name).read_bytes() == b""
 
 
 @pytest.mark.parametrize("date_source", ["capture", "modified"])
-def test_dry_run_does_not_download_or_write(remote, chain, date_source, caplog):
+def test_dry_run_does_not_download_or_write(
+    remote: FakeRclone, chain: ChainConfig, date_source: str, caplog: pytest.LogCaptureFixture
+) -> None:
     remote.add()
     chain = replace(chain, date_source=date_source)
     with caplog.at_level("INFO"):
         assert ChainRunner(client=remote).run(chain=chain, dry_run=True).planned == 1
-    assert not list(chain.destination.iterdir())
+    assert not list(archive_root(chain).iterdir())
     assert remote.downloads == []
     assert (
         "capture year" if date_source == "capture" else str(target_path(chain).parent)
     ) in caplog.text
 
 
-def test_dry_run_verifies_existing_file(remote, chain):
+def test_dry_run_verifies_existing_file(remote: FakeRclone, chain: ChainConfig) -> None:
     remote.add()
     ChainRunner(client=remote).run(chain=chain)
     assert ChainRunner(client=remote).run(chain=chain, dry_run=True).unchanged == 1
@@ -181,7 +210,9 @@ def test_dry_run_verifies_existing_file(remote, chain):
 @pytest.mark.parametrize(
     "payload", [b"short", b"x" * 14, OSError("disk full"), KeeperError("network failed")]
 )
-def test_bad_download_is_cleaned_up_and_other_files_still_copy(remote, chain, payload):
+def test_bad_download_is_cleaned_up_and_other_files_still_copy(
+    remote: FakeRclone, chain: ChainConfig, payload: bytes | BaseException
+) -> None:
     bad = remote.add(path="bad.jpg")
     remote.payloads[bad.path] = payload
     remote.add(path="good.jpg")
@@ -194,34 +225,36 @@ def test_bad_download_is_cleaned_up_and_other_files_still_copy(remote, chain, pa
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
 
 
-def test_success_without_a_downloaded_file_is_an_error(remote, chain, monkeypatch):
+def test_success_without_a_downloaded_file_is_an_error(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add()
     monkeypatch.setattr(remote, "download_batch", Mock())
     assert ChainRunner(client=remote).run(chain=chain).failed == 1
     assert not target_path(chain).exists()
 
 
-def test_interruption_cleans_up_and_releases_lock(remote, chain):
+def test_interruption_cleans_up_and_releases_lock(remote: FakeRclone, chain: ChainConfig) -> None:
     entry = remote.add()
     remote.payloads[entry.path] = KeyboardInterrupt()
     with pytest.raises(KeyboardInterrupt):
         ChainRunner(client=remote).run(chain=chain)
     assert_no_staging(chain)
-    with RunLocks.destination(root=chain.destination):
+    with RunLocks.destination(root=archive_root(chain)):
         pass
 
 
 @pytest.mark.parametrize("same_content", [True, False])
 def test_remote_publish_verifies_a_concurrently_created_file(
-    remote, chain, monkeypatch, same_content
-):
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
+) -> None:
     data = b"photo contents"
     competing = data if same_content else b"other contents"
     entry = remote.add(data=data)
     target = target_path(chain)
     real_link = os.link
 
-    def competing_link(source, destination):
+    def competing_link(source: Path, destination: Path) -> None:
         if destination == target:
             target.write_bytes(competing)
         real_link(source, destination)
@@ -235,12 +268,15 @@ def test_remote_publish_verifies_a_concurrently_created_file(
     )
     assert target.read_bytes() == competing
     if not same_content:
+        assert entry.checksum is not None
         digest = entry.checksum[1]
         assert target.with_name(f"photo--{digest}.jpg").read_bytes() == data
     assert_no_staging(chain)
 
 
-def test_fsync_failure_does_not_publish(remote, chain, monkeypatch):
+def test_fsync_failure_does_not_publish(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     remote.add()
     monkeypatch.setattr(os, "fsync", Mock(side_effect=OSError("disk error")))
     assert ChainRunner(client=remote).run(chain=chain).failed == 1
@@ -251,11 +287,13 @@ def test_fsync_failure_does_not_publish(remote, chain, monkeypatch):
 @pytest.mark.parametrize(
     "component", ["2025", "2025/phone", "2025/phone/__raw__", "2025/phone/__raw__/photo.jpg"]
 )
-def test_symlinks_in_destination_are_rejected(remote, chain, tmp_path, component):
+def test_symlinks_in_destination_are_rejected(
+    remote: FakeRclone, chain: ChainConfig, tmp_path: Path, component: str
+) -> None:
     remote.add()
     outside = tmp_path / "outside"
     outside.mkdir()
-    link = chain.destination / component
+    link = archive_root(chain) / component
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(outside)
     assert ChainRunner(client=remote).run(chain=chain).failed == 1
@@ -263,14 +301,18 @@ def test_symlinks_in_destination_are_rejected(remote, chain, tmp_path, component
     assert link.is_symlink()
 
 
-def test_unrelated_blocked_year_does_not_prevent_a_valid_copy(remote, chain):
+def test_unrelated_blocked_year_does_not_prevent_a_valid_copy(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     remote.add()
-    (chain.destination / "1999").mkdir()
-    (chain.destination / "1999" / "phone").write_bytes(b"not a directory")
+    (archive_root(chain) / "1999").mkdir()
+    (archive_root(chain) / "1999" / "phone").write_bytes(b"not a directory")
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
 
 
-def test_destination_root_must_exist(remote, chain, tmp_path):
+def test_destination_root_must_exist(
+    remote: FakeRclone, chain: ChainConfig, tmp_path: Path
+) -> None:
     path = tmp_path / "missing-mount" / "photos"
     with pytest.raises(KeeperError, match="must already exist"):
         ChainRunner(client=remote).run(chain=replace(chain, destination=path))
@@ -278,16 +320,27 @@ def test_destination_root_must_exist(remote, chain, tmp_path):
     assert not remote.list_calls
 
 
-@pytest.mark.parametrize("changes", [{"enabled": False}, {"source": None}, {"destination": None}])
-def test_invalid_chain_never_lists_remote_files(remote, chain, changes):
+@pytest.mark.parametrize(
+    "invalidate",
+    [
+        pytest.param(lambda chain: replace(chain, enabled=False), id="disabled"),
+        pytest.param(lambda chain: replace(chain, source=None), id="missing-source"),
+        pytest.param(lambda chain: replace(chain, destination=None), id="missing-destination"),
+    ],
+)
+def test_invalid_chain_never_lists_remote_files(
+    remote: FakeRclone, chain: ChainConfig, invalidate: Callable[[ChainConfig], ChainConfig]
+) -> None:
     with pytest.raises(KeeperError):
-        ChainRunner(client=remote).run(chain=replace(chain, **changes))
+        ChainRunner(client=remote).run(chain=invalidate(chain))
     assert not remote.list_calls
 
 
-def test_concurrent_runs_are_rejected_before_listing(remote, chain):
+def test_concurrent_runs_are_rejected_before_listing(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     with (
-        RunLocks.destination(root=chain.destination),
+        RunLocks.destination(root=archive_root(chain)),
         pytest.raises(KeeperError, match="Another copy run"),
     ):
         ChainRunner(client=remote).run(chain=chain)
@@ -295,7 +348,9 @@ def test_concurrent_runs_are_rejected_before_listing(remote, chain):
     assert ChainRunner(client=remote).run(chain=chain).failed == 0
 
 
-def test_disjoint_chains_can_copy_at_the_same_time(remote, chain, monkeypatch):
+def test_disjoint_chains_can_copy_at_the_same_time(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     dropbox = replace(chain, name="dropbox", sort_by_month=True, date_source="modified")
     mailru = replace(
         chain, name="mailru", source="mailru:Camera Uploads", subdirectory="phone/__raw_mailru__"
@@ -305,7 +360,7 @@ def test_disjoint_chains_can_copy_at_the_same_time(remote, chain, monkeypatch):
     mailru_remote.add(path="mailru.jpg")
     original_list = remote.list_files
 
-    def list_while_mailru_runs(source, recursive):
+    def list_while_mailru_runs(source: str, recursive: bool) -> list[RemoteFile]:
         assert ChainRunner(client=mailru_remote).run(chain=mailru).copied == 1
         return original_list(source=source, recursive=recursive)
 
@@ -318,8 +373,8 @@ def test_disjoint_chains_can_copy_at_the_same_time(remote, chain, monkeypatch):
 
 @pytest.mark.parametrize("same_content", [True, False])
 def test_chains_can_organize_the_same_filename_concurrently(
-    remote, chain, monkeypatch, same_content
-):
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
+) -> None:
     dropbox = replace(
         chain,
         name="dropbox",
@@ -338,11 +393,11 @@ def test_chains_can_organize_the_same_filename_concurrently(
     remote.add(path="photo.heic", data=first)
     mailru_remote = type(remote)()
     mailru_remote.add(path="photo.heic", data=second)
-    shared = chain.destination / "2025/phone/06/photo.heic"
+    shared = archive_root(chain) / "2025/phone/06/photo.heic"
     ready = Barrier(2)
     real_link = os.link
 
-    def simultaneous_link(source, destination):
+    def simultaneous_link(source: Path, destination: Path) -> None:
         if destination == shared:
             ready.wait(timeout=5)
         real_link(source, destination)
@@ -366,7 +421,9 @@ def test_chains_can_organize_the_same_filename_concurrently(
         assert alternate.name == f"photo--{hashlib.sha256(alternate.read_bytes()).hexdigest()}.heic"
 
 
-def test_same_chain_is_rejected_and_dry_run_is_allowed(remote, chain):
+def test_same_chain_is_rejected_and_dry_run_is_allowed(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     remote.add()
     with RunLocks.for_user().chain(name=chain.name, steps=chain.resolved_steps()):
         with pytest.raises(KeeperError, match="already running"):
@@ -377,8 +434,10 @@ def test_same_chain_is_rejected_and_dry_run_is_allowed(remote, chain):
 
 
 @pytest.mark.parametrize("extra_slash", [False, True])
-def test_deleting_a_folder_inside_an_active_output_is_rejected(remote, chain, extra_slash):
-    nested = chain.destination / "2025" / chain.subdirectory
+def test_deleting_a_folder_inside_an_active_output_is_rejected(
+    remote: FakeRclone, chain: ChainConfig, extra_slash: bool
+) -> None:
+    nested = archive_root(chain) / "2025" / chain.subdirectory
     nested.mkdir(parents=True)
     if extra_slash:
         nested = Path(f"/{nested}")
@@ -389,7 +448,7 @@ def test_deleting_a_folder_inside_an_active_output_is_rejected(remote, chain, ex
             StepConfig(
                 kind="copy",
                 source=Layout(nested / "subfolder"),
-                destination=Layout(chain.destination / "fixed"),
+                destination=Layout(archive_root(chain) / "fixed"),
                 delete_source=True,
             ),
         ),
@@ -400,7 +459,9 @@ def test_deleting_a_folder_inside_an_active_output_is_rejected(remote, chain, ex
     assert not remote.list_calls
 
 
-def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(remote, chain):
+def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     cleaning = replace(chain, sort_by_month=True, delete=DeletionConfig(raw=True))
     writer = replace(chain, name="writer", source="other:inbox")
     with RunLocks.for_user().chain(name=cleaning.name, steps=cleaning.resolved_steps()):
@@ -409,7 +470,9 @@ def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(re
     assert not remote.list_calls
 
 
-def test_active_legacy_writes_still_require_exclusive_access(remote, chain):
+def test_active_legacy_writes_still_require_exclusive_access(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     directory = RunLocks.for_user().directory
     directory.mkdir(parents=True)
     earlier = directory / ".photo-keeper-run-legacy"
@@ -423,8 +486,10 @@ def test_active_legacy_writes_still_require_exclusive_access(remote, chain):
     assert not remote.list_calls
 
 
-def test_local_input_cannot_be_read_while_another_chain_writes_it(remote, chain):
-    output = chain.destination / "review"
+def test_local_input_cannot_be_read_while_another_chain_writes_it(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
+    output = archive_root(chain) / "review"
     other = replace(
         chain,
         name="local",
@@ -441,7 +506,9 @@ def test_local_input_cannot_be_read_while_another_chain_writes_it(remote, chain)
 
 
 @pytest.mark.parametrize("delete,conflicts", [(True, True), (False, False)])
-def test_shared_remote_folder_conflicts_only_with_cleanup(remote, chain, delete, conflicts):
+def test_shared_remote_folder_conflicts_only_with_cleanup(
+    remote: FakeRclone, chain: ChainConfig, delete: bool, conflicts: bool
+) -> None:
     other = replace(chain, name="second", subdirectory="second", source="cloud:/Camera Uploads/sub")
     first = replace(chain, delete=DeletionConfig(source=delete))
     with RunLocks.for_user().chain(name=first.name, steps=first.resolved_steps()):
@@ -453,7 +520,7 @@ def test_shared_remote_folder_conflicts_only_with_cleanup(remote, chain, delete,
             assert ChainRunner(client=remote).run(chain=other).failed == 0
 
 
-def test_abandoned_chain_lock_is_reclaimed(remote, chain):
+def test_abandoned_chain_lock_is_reclaimed(remote: FakeRclone, chain: ChainConfig) -> None:
     directory = RunLocks.for_user().directory
     directory.mkdir(parents=True)
     abandoned = directory / ".photo-keeper-run-abandoned"
@@ -462,24 +529,30 @@ def test_abandoned_chain_lock_is_reclaimed(remote, chain):
     assert not list(directory.glob(".photo-keeper-run-*"))
 
 
-def test_lock_symlink_is_not_followed(remote, chain, tmp_path):
+def test_lock_symlink_is_not_followed(
+    remote: FakeRclone, chain: ChainConfig, tmp_path: Path
+) -> None:
     outside = tmp_path / "file"
     outside.write_text("unchanged")
-    (chain.destination / ".photo-keeper.lock").symlink_to(outside)
+    (archive_root(chain) / ".photo-keeper.lock").symlink_to(outside)
     with pytest.raises(OSError):
         ChainRunner(client=remote).run(chain=chain)
     assert outside.read_text() == "unchanged"
 
 
-def test_listing_failure_releases_lock(remote, chain, monkeypatch):
+def test_listing_failure_releases_lock(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(remote, "list_files", Mock(side_effect=KeeperError("listing failed")))
     with pytest.raises(KeeperError, match="listing failed"):
         ChainRunner(client=remote).run(chain=chain)
-    with RunLocks.destination(root=chain.destination):
+    with RunLocks.destination(root=archive_root(chain)):
         pass
 
 
-def test_long_unicode_filename_and_collision_are_handled(remote, chain):
+def test_long_unicode_filename_and_collision_are_handled(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     name = "ф" * 118 + ".jpg"
     remote.add(path=name)
     target = target_path(chain, name=name)
@@ -495,7 +568,9 @@ def test_long_unicode_filename_and_collision_are_handled(remote, chain):
     assert len(remote.downloads) == 1
 
 
-def test_run__downloads_only_pending_files_in_bounded_batches(remote, chain):
+def test_run__downloads_only_pending_files_in_bounded_batches(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     remote.add(path="existing.jpg")
     target = target_path(chain, name="existing.jpg")
     target.parent.mkdir(parents=True)
@@ -507,7 +582,9 @@ def test_run__downloads_only_pending_files_in_bounded_batches(remote, chain):
     assert_no_staging(chain)
 
 
-def test_dry_run_scans_each_relevant_folder_once(remote, chain, monkeypatch):
+def test_dry_run_scans_each_relevant_folder_once(
+    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
     for name in ("one.jpg", "two.jpg", "three.jpg"):
         remote.add(path=name)
     archive = target_path(chain).parent
@@ -516,7 +593,7 @@ def test_dry_run_scans_each_relevant_folder_once(remote, chain, monkeypatch):
     real_scandir = os.scandir
     scanned = []
 
-    def scan(path):
+    def scan(path: Path | str | int) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
         # Layout opens its directory without following symlinks and passes its descriptor.
         scanned.append(os.fstat(path) if isinstance(path, int) else os.stat(path))
         return real_scandir(path)
@@ -528,13 +605,15 @@ def test_dry_run_scans_each_relevant_folder_once(remote, chain, monkeypatch):
     result = ChainRunner(client=remote).run(chain=chain, dry_run=True)
     assert (result.unchanged, result.planned) == (1, 2)
     assert len(scanned) == 2
-    assert os.path.samestat(scanned[0], chain.destination.stat())
+    assert os.path.samestat(scanned[0], archive_root(chain).stat())
     assert os.path.samestat(scanned[1], archive.stat())
     check_size.assert_called_once_with(archive / "one.jpg")
     assert not remote.batches
 
 
-def test_failed_batch_only_publishes_matching_checksums(remote, chain):
+def test_failed_batch_only_publishes_matching_checksums(
+    remote: FakeRclone, chain: ChainConfig
+) -> None:
     bad = remote.add(path="broken.jpg")
     remote.payloads[bad.path] = KeeperError("transfer failed")
     remote.add(path="no-checksum.jpg", checksum=None)
@@ -549,7 +628,7 @@ def test_failed_batch_only_publishes_matching_checksums(remote, chain):
     assert_no_staging(chain)
 
 
-def test_interrupt_keeps_published_batches(remote, chain):
+def test_interrupt_keeps_published_batches(remote: FakeRclone, chain: ChainConfig) -> None:
     remote.add(path="first.jpg")
     second = remote.add(path="second.jpg")
     remote.payloads[second.path] = KeyboardInterrupt()
@@ -560,7 +639,9 @@ def test_interrupt_keeps_published_batches(remote, chain):
     assert_no_staging(chain)
 
 
-def test_batch_logs_largest_file_and_actual_sizes(remote, chain, caplog):
+def test_batch_logs_largest_file_and_actual_sizes(
+    remote: FakeRclone, chain: ChainConfig, caplog: pytest.LogCaptureFixture
+) -> None:
     remote.add(path="photo.jpg", data=b"x" * 1024)
     remote.add(path="large-video.mov", data=b"x" * (3 * 1024 * 1024))
     remote.add(path="unknown-video.mov", data=b"x" * 2048, size=-1)
@@ -573,7 +654,9 @@ def test_batch_logs_largest_file_and_actual_sizes(remote, chain, caplog):
     assert "Copied unknown-video.mov (2.0 KiB)" in caplog.text
 
 
-def test_preview_shows_reported_file_sizes_without_downloading(remote, chain, caplog):
+def test_preview_shows_reported_file_sizes_without_downloading(
+    remote: FakeRclone, chain: ChainConfig, caplog: pytest.LogCaptureFixture
+) -> None:
     remote.add(path="large-video.mov", size=2 * 1024**3)
     remote.add(path="unknown.mov", size=-1)
     with caplog.at_level("INFO"):

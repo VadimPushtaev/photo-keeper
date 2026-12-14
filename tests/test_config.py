@@ -128,7 +128,9 @@ def test_root_source_and_unicode_destination(tmp_path: Path) -> None:
     assert chain.date_source == "modified"
 
 
-def test_rclone_config_path_is_relative_to_config_not_cwd(tmp_path: Path, monkeypatch) -> None:
+def test_rclone_config_path_is_relative_to_config_not_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     folder = tmp_path / "config-dir"
     folder.mkdir()
     path = folder / "settings.toml"
@@ -190,14 +192,16 @@ def test_old_dropbox_settings_have_migration_message(tmp_path: Path) -> None:
         ("cloud:/.photo-keeper-cleanup/abc", "", "reserved cleanup holding area"),
     ],
 )
-def test_month_and_cleanup_settings_validation(tmp_path, source, settings, match):
+def test_month_and_cleanup_settings_validation(
+    tmp_path: Path, source: str, settings: str, match: str
+) -> None:
     config = tmp_path / "config.toml"
     config.write_text(f'[[chains]]\nname = "phone"\nsource = "{source}"\n{settings}')
     with pytest.raises(ConfigError, match=match):
         ConfigLoader.load(config)
 
 
-def test_each_step_needs_explicit_deletion_permission(tmp_path):
+def test_each_step_needs_explicit_deletion_permission(tmp_path: Path) -> None:
     config = tmp_path / "config.toml"
     config.write_text(
         '[[chains]]\nname = "phone"\nsource = "cloud:folder"\nsort_by_month = true\n'

@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from photo_keeper.errors import KeeperError
+from photo_keeper.json_value import JsonValue
 from photo_keeper.remote.remote_file import RemoteFile
 
 _HASH_LENGTHS = {"sha256": 64, "dropbox": 64, "sha1": 40, "md5": 32, "quickxor": 40, "mailru": 40}
@@ -41,7 +42,8 @@ class Rclone:
         except FileNotFoundError as exc:
             raise KeeperError("rclone is required and must be available on PATH.") from exc
         except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or "").strip()
+            stderr: str | None = exc.stderr  # subprocess.run uses text=True.
+            detail = (stderr or "").strip()
             message = f"rclone {arguments[0]} failed (exit {exc.returncode})"
             raise KeeperError(f"{message}: {detail}" if detail else message) from exc
         return result.stdout or ""
@@ -53,7 +55,7 @@ class Rclone:
         flags = ("--recursive",) if recursive else ()
         output = self._run("lsjson", "--files-only", "--hash", *flags, "--", source)
         try:
-            items = json.loads(output)
+            items: JsonValue = json.loads(output)
         except ValueError as exc:
             raise KeeperError("rclone returned invalid listing JSON.") from exc
         if not isinstance(items, list):
@@ -123,7 +125,7 @@ class Rclone:
         return "".join(f"{path.as_posix()}\n" for path in paths)
 
     @staticmethod
-    def _parse_file(item: object) -> RemoteFile:
+    def _parse_file(item: JsonValue) -> RemoteFile:
         if not isinstance(item, dict):
             raise KeeperError("rclone returned an invalid file listing.")
         name = item.get("Path")
@@ -141,7 +143,13 @@ class Rclone:
 
         timestamp = item.get("ModTime")
         try:
-            modified = datetime.fromisoformat(timestamp) if timestamp else None
+            if timestamp and not isinstance(timestamp, str):
+                raise ValueError("Expected a timestamp string")
+            modified = (
+                datetime.fromisoformat(timestamp)
+                if isinstance(timestamp, str) and timestamp
+                else None
+            )
         except (ValueError, TypeError) as exc:
             raise KeeperError(
                 f"rclone returned an invalid modification date for {name!r}."

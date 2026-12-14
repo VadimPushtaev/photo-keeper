@@ -4,6 +4,7 @@ from datetime import date
 from pathlib import Path
 
 from photo_keeper.errors import KeeperError
+from photo_keeper.json_value import JsonValue
 from photo_keeper.media.media_info import MediaInfo
 
 _CAPTURE_TAGS = ("DateTimeOriginal", "CreationDate", "MediaCreateDate", "CreateDate")
@@ -32,7 +33,7 @@ class MediaReader:
             ) from exc
         # ExifTool can exit 1 for an empty file or an unsupported format and still emit JSON.
         try:
-            records = json.loads(result.stdout)
+            records: JsonValue = json.loads(result.stdout)
             if (
                 not isinstance(records, list)
                 or len(records) != 1

@@ -4,7 +4,7 @@ from sys import float_info
 
 from photo_keeper.bindings.library import FIELDS
 from photo_keeper.config.config_error import ConfigError
-from photo_keeper.config.config_values import ConfigValues
+from photo_keeper.config.config_values import ConfigValues, TomlValue
 from photo_keeper.config.modified_window import ModifiedWindow
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
@@ -12,16 +12,16 @@ from photo_keeper.layout import Layout
 
 class StepParser:
     @classmethod
-    def parse(cls, *, value: object, chain_label: str) -> tuple[StepConfig, ...]:
+    def parse(cls, *, value: TomlValue, chain_label: str) -> tuple[StepConfig, ...]:
         if not isinstance(value, list) or not value:
             raise ConfigError(f"{chain_label} steps must be a nonempty array of tables.")
-        steps = []
+        steps: list[StepConfig] = []
         protected: list[Layout] = []
         for number, table in enumerate(value, start=1):
             label = f"{chain_label} step {number}"
             if not isinstance(table, dict):
                 raise ConfigError(f"{label} must be a table.")
-            if unknown := table.keys() - {
+            if unknown := set(table) - {
                 "type",
                 "from",
                 "to",
@@ -34,8 +34,9 @@ class StepParser:
             }:
                 raise ConfigError(f"{label} has unknown keys: {', '.join(sorted(unknown))}")
             kind = table.get("type")
-            if kind not in ("copy", "organize", "sort"):
+            if not isinstance(kind, str) or kind not in ("copy", "organize", "sort"):
                 raise ConfigError(f"{label} type must be 'copy' or 'organize'.")
+            source: str | Layout
             source_value = table.get("from")
             if source_value == "previous" and steps:
                 source = "previous"
@@ -59,10 +60,10 @@ class StepParser:
             if not isinstance(routes_value, dict) or (kind == "copy" and routes_value):
                 raise ConfigError(f"{label} routes must be a table on an organize step.")
             routes = []
-            for key, value in routes_value.items():
+            for key, route_value in routes_value.items():
                 if key not in {"video", "png", "jpeg_without_camera"}:
                     raise ConfigError(f"{label} has an unknown route {key!r}.")
-                route = ConfigValues.text(value=value, label=f"{label} routes.{key}")
+                route = ConfigValues.text(value=route_value, label=f"{label} routes.{key}")
                 path = (
                     route
                     if Path(route).expanduser().is_absolute()
@@ -77,13 +78,17 @@ class StepParser:
             recursive, delete = table.get("recursive", True), table.get("delete_source", False)
             if not isinstance(recursive, bool) or not isinstance(delete, bool):
                 raise ConfigError(f"{label} recursive and delete_source must be booleans.")
-            remote_source = isinstance(source, str) and source != "previous"
-            if delete and remote_source and not source.partition(":")[2].strip("/"):
+            remote_source = source if isinstance(source, str) and source != "previous" else None
+            if (
+                delete
+                and remote_source is not None
+                and not remote_source.partition(":")[2].strip("/")
+            ):
                 raise ConfigError(
                     f"{label} source cleanup requires a named folder, not the remote root."
                 )
             date_source = table.get("date_source", "capture")
-            if date_source not in ("capture", "modified"):
+            if not isinstance(date_source, str) or date_source not in ("capture", "modified"):
                 raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
             window = None
             if "window" in table:
@@ -96,7 +101,11 @@ class StepParser:
                     raise ConfigError(
                         f"{label} requests_per_second requires a copy step with from.rclone."
                     )
-                if type(request_rate) not in (int, float) or not 0 < request_rate <= float_info.max:
+                if (
+                    not isinstance(request_rate, (int, float))
+                    or isinstance(request_rate, bool)
+                    or not 0 < request_rate <= float_info.max
+                ):
                     raise ConfigError(
                         f"{label} requests_per_second must be a positive finite number."
                     )
@@ -136,12 +145,15 @@ class StepParser:
         return Layout(path)
 
     @staticmethod
-    def _modified_window(*, value: object, label: str) -> ModifiedWindow:
+    def _modified_window(*, value: TomlValue, label: str) -> ModifiedWindow:
         if not isinstance(value, dict) or value.keys() != {"modified_from", "modified_before"}:
             raise ConfigError(f"{label} window requires modified_from and modified_before.")
         start, end = value["modified_from"], value["modified_before"]
-        if not all(
-            isinstance(stamp, datetime) and stamp.tzinfo is not None for stamp in (start, end)
+        if (
+            not isinstance(start, datetime)
+            or start.tzinfo is None
+            or not isinstance(end, datetime)
+            or end.tzinfo is None
         ):
             raise ConfigError(f"{label} window boundaries must be TOML datetimes with UTC offsets.")
         if start >= end:

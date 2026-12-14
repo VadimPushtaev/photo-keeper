@@ -9,12 +9,14 @@ from photo_keeper.chain.run_result import RunResult
 from photo_keeper.chain.runner import ChainRunner
 from photo_keeper.chain.upstream_files import UpstreamFiles
 from photo_keeper.config.chain_config import ChainConfig
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
 from photo_keeper.local.sort_result import SortResult
 from photo_keeper.storage.local_storage import LocalStorage
+from tests.fake_rclone import FakeRclone
 
 
-def test_resolved_steps__expands_monthly_chain(tmp_path):
+def test_resolved_steps__expands_monthly_chain(tmp_path: Path) -> None:
     chain = ChainConfig(
         name="phone", source="cloud:inbox", destination=tmp_path, sort_by_month=True
     )
@@ -31,7 +33,10 @@ def test_resolved_steps__expands_monthly_chain(tmp_path):
     )
 
 
-def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(remote, copy_step):
+def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(
+    remote: FakeRclone, copy_step: StepConfig
+) -> None:
+    assert isinstance(copy_step.source, str)
     saved = remote.add(path="first.jpg")
     run = ExecutedStep(step=copy_step, source=copy_step.source, client=remote, remote_files=[saved])
     added = remote.add(path="second.jpg")
@@ -48,7 +53,7 @@ def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(remote, c
         ("organize", RunResult(sorted=2, sort_unchanged=3, sort_planned=4, failed=6)),
     ],
 )
-def test_record_local__accumulates_step_counters(kind, expected):
+def test_record_local__accumulates_step_counters(kind: str, expected: RunResult) -> None:
     result = RunResult(failed=1)
     result.record_local(
         kind=kind, copies=SortResult(copies=[], sorted=2, unchanged=3, planned=4, failed=5)
@@ -57,7 +62,7 @@ def test_record_local__accumulates_step_counters(kind, expected):
 
 
 class TestUpstreamFiles:
-    def test_init(self, remote):
+    def test_init(self, remote: FakeRclone) -> None:
         first = remote.add(path="Trip/STRAẞE.jpg", size=5)
         second = remote.add(path="other.jpg", size=5)
         unknown = remote.add(path="unknown.jpg", size=-1)
@@ -67,8 +72,8 @@ class TestUpstreamFiles:
 
     @pytest.mark.parametrize("data,expected", [(b"abc", True), (b"xyz", False)])
     def test_contains__compares_content_across_hash_algorithms(
-        self, tmp_path, remote, data, expected
-    ):
+        self, tmp_path: Path, remote: FakeRclone, data: bytes, expected: bool
+    ) -> None:
         earlier = remote.add(
             path="earlier.jpg", size=3, checksum=("sha1", hashlib.sha1(data).hexdigest())
         )
@@ -87,7 +92,9 @@ class TestUpstreamFiles:
 
 
 class TestChainRunner:
-    def test__execute__uses_previous_local_output_in_preview(self, tmp_path, copy_step, remote):
+    def test__execute__uses_previous_local_output_in_preview(
+        self, tmp_path: Path, copy_step: StepConfig, remote: FakeRclone
+    ) -> None:
         source = Layout(tmp_path / "input")
         source.path.mkdir()
         (source.path / "a.jpg").write_bytes(b"photo")
@@ -104,8 +111,9 @@ class TestChainRunner:
 
     @pytest.mark.parametrize("still_upstream", [True, False])
     def test__clean_steps__protects_files_present_in_earlier_inputs(
-        self, tmp_path, remote, copy_step, still_upstream
-    ):
+        self, tmp_path: Path, remote: FakeRclone, copy_step: StepConfig, still_upstream: bool
+    ) -> None:
+        assert isinstance(copy_step.source, str)
         entry = remote.add(path="photo.jpg", data=b"new")
         path = tmp_path / "2025/raw/photo.jpg"
         path.parent.mkdir(parents=True)
@@ -113,6 +121,7 @@ class TestChainRunner:
         earlier_step = replace(
             copy_step, source="cloud:earlier", destination=Layout(tmp_path / "other")
         )
+        assert isinstance(earlier_step.source, str)
         earlier = ExecutedStep(
             step=earlier_step,
             source=earlier_step.source,
@@ -134,8 +143,8 @@ class TestChainRunner:
 
     @pytest.mark.parametrize("delete_source", [True, False])
     def test__validated_roots__locks_local_input_only_for_deletion(
-        self, tmp_path, copy_step, delete_source
-    ):
+        self, tmp_path: Path, copy_step: StepConfig, delete_source: bool
+    ) -> None:
         source, target, route = (Layout(tmp_path / name) for name in ("inbox", "archive", "video"))
         for layout in (source, target, route):
             layout.path.mkdir()

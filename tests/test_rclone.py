@@ -7,32 +7,33 @@ from unittest.mock import Mock
 import pytest
 
 from photo_keeper.errors import KeeperError
-from photo_keeper.remote import rclone
+from photo_keeper.json_value import JsonValue
 from photo_keeper.remote.rclone import Rclone
 
 
 @pytest.fixture
-def process(monkeypatch):
+def process(monkeypatch: pytest.MonkeyPatch) -> Mock:
     run = Mock(return_value=subprocess.CompletedProcess([], 0, "[]"))
-    monkeypatch.setattr(rclone.subprocess, "run", run)
+    monkeypatch.setattr(subprocess, "run", run)
     return run
 
 
-def mock_listing(process, *entries):
+def mock_listing(process: Mock, *entries: object) -> None:
     process.return_value.stdout = json.dumps(entries)
 
 
-def file_entry(**changes):
-    return {
+def file_entry(**changes: JsonValue) -> dict[str, JsonValue]:
+    entry: dict[str, JsonValue] = {
         "Path": "Москва/Фото.jpg",
         "Size": 123,
         "ModTime": "2026-12-31T23:59:59.123456789+02:00",
         "Hashes": {"dropbox": "A" * 64},
-    } | changes
+    }
+    return entry | changes
 
 
 @pytest.mark.parametrize("recursive", [False, True])
-def test_list_files__uses_named_remote(process, tmp_path, recursive):
+def test_list_files__uses_named_remote(process: Mock, tmp_path: Path, recursive: bool) -> None:
     config = tmp_path / "config with spaces"
     mock_listing(process, file_entry())
     files = Rclone(config_file=config).list_files(
@@ -63,7 +64,7 @@ def test_list_files__uses_named_remote(process, tmp_path, recursive):
     )
 
 
-def test_with_request_limit__scopes_every_command(process, tmp_path):
+def test_with_request_limit__scopes_every_command(process: Mock, tmp_path: Path) -> None:
     config = tmp_path / "rclone.conf"
     client = Rclone(config_file=config)
     limited = client.with_request_limit(0.5)
@@ -98,13 +99,17 @@ def test_with_request_limit__scopes_every_command(process, tmp_path):
         (None, None),
     ],
 )
-def test_listing_uses_available_supported_checksum(process, hashes, expected):
+def test_listing_uses_available_supported_checksum(
+    process: Mock, hashes: dict[str, JsonValue] | None, expected: tuple[str, str] | None
+) -> None:
     mock_listing(process, file_entry(Hashes=hashes))
     assert Rclone().list_files(source="cloud:", recursive=True)[0].checksum == expected
 
 
 @pytest.mark.parametrize("timestamp", [None, "", "0001-01-01T00:00:00Z"])
-def test_listing_can_represent_missing_modification_date(process, timestamp):
+def test_listing_can_represent_missing_modification_date(
+    process: Mock, timestamp: str | None
+) -> None:
     mock_listing(process, file_entry(ModTime=timestamp, Size=-1))
     entry = Rclone().list_files(source="cloud:", recursive=True)[0]
     assert entry.modified is None
@@ -126,7 +131,7 @@ def test_listing_can_represent_missing_modification_date(process, timestamp):
         None,
     ],
 )
-def test_unsafe_listed_paths_are_rejected(process, name):
+def test_unsafe_listed_paths_are_rejected(process: Mock, name: str | None) -> None:
     mock_listing(process, file_entry(Path=name))
     with pytest.raises(KeeperError, match="unsafe file path"):
         Rclone().list_files(source="cloud:", recursive=True)
@@ -144,7 +149,7 @@ def test_unsafe_listed_paths_are_rejected(process, name):
         (file_entry(Hashes=["bad"]), "invalid hashes"),
     ],
 )
-def test_malformed_listing_fails_with_context(process, entry, message):
+def test_malformed_listing_fails_with_context(process: Mock, entry: object, message: str) -> None:
     mock_listing(process, entry)
     with pytest.raises(KeeperError, match=message):
         Rclone().list_files(source="cloud:", recursive=True)
@@ -153,20 +158,22 @@ def test_malformed_listing_fails_with_context(process, entry, message):
 @pytest.mark.parametrize(
     "output,message", [("plain text", "invalid listing JSON"), ("{}", "invalid file listing")]
 )
-def test_invalid_listing_response_is_reported(process, output, message):
+def test_invalid_listing_response_is_reported(process: Mock, output: str, message: str) -> None:
     process.return_value.stdout = output
     with pytest.raises(KeeperError, match=message):
         Rclone().list_files(source="cloud:", recursive=True)
 
 
-def test_duplicate_remote_paths_are_ambiguous(process):
+def test_duplicate_remote_paths_are_ambiguous(process: Mock) -> None:
     mock_listing(process, file_entry(), file_entry())
     with pytest.raises(KeeperError, match="multiple files"):
         Rclone().list_files(source="cloud:", recursive=True)
 
 
 @pytest.mark.parametrize("source", ["cloud:", "cloud:/", "cloud:Camera Uploads"])
-def test_download_batch__passes_literal_file_paths(process, tmp_path, source):
+def test_download_batch__passes_literal_file_paths(
+    process: Mock, tmp_path: Path, source: str
+) -> None:
     mock_listing(process, file_entry(Path="sub/a [file].jpg"), file_entry(Path="#Фото.jpg "))
     client = Rclone()
     entries = client.list_files(source=source, recursive=True)
@@ -197,7 +204,7 @@ def test_download_batch__passes_literal_file_paths(process, tmp_path, source):
     )
 
 
-def test_configure__inherits_the_terminal(process):
+def test_configure__inherits_the_terminal(process: Mock) -> None:
     process.return_value.stdout = None
     Rclone().configure()
     process.assert_called_once_with(
@@ -205,7 +212,7 @@ def test_configure__inherits_the_terminal(process):
     )
 
 
-def test_missing_rclone_has_clear_error(process):
+def test_missing_rclone_has_clear_error(process: Mock) -> None:
     process.side_effect = FileNotFoundError()
     with pytest.raises(KeeperError, match="on PATH"):
         Rclone().configure()
@@ -214,14 +221,14 @@ def test_missing_rclone_has_clear_error(process):
 @pytest.mark.parametrize(
     "stderr,expected", [(None, "exit 1"), ("remote missing\n", "remote missing")]
 )
-def test_subprocess_errors_are_reported(process, stderr, expected):
+def test_subprocess_errors_are_reported(process: Mock, stderr: str | None, expected: str) -> None:
     process.side_effect = subprocess.CalledProcessError(1, [], stderr=stderr)
     with pytest.raises(KeeperError, match=expected):
         Rclone().list_files(source="cloud:", recursive=True)
 
 
 @pytest.mark.parametrize("kind", ["quickxor", "mailru"])
-def test_hashsum__uses_rclone(process, tmp_path, kind):
+def test_hashsum__uses_rclone(process: Mock, tmp_path: Path, kind: str) -> None:
     path = tmp_path / "a b.jpg"
     process.return_value.stdout = "A" * 40 + "  a b.jpg\n"
     assert Rclone().hashsum(kind=kind, path=path) == "a" * 40
@@ -230,13 +237,15 @@ def test_hashsum__uses_rclone(process, tmp_path, kind):
 
 @pytest.mark.parametrize("output", ["", "UNSUPPORTED  file", "x" * 40 + "  file"])
 @pytest.mark.parametrize("kind", ["quickxor", "mailru"])
-def test_provider_hash_rejects_missing_or_invalid_digest(process, tmp_path, output, kind):
+def test_provider_hash_rejects_missing_or_invalid_digest(
+    process: Mock, tmp_path: Path, output: str, kind: str
+) -> None:
     process.return_value.stdout = output
     with pytest.raises(KeeperError, match=f"invalid {kind}"):
         Rclone().hashsum(kind=kind, path=tmp_path / "file")
 
 
-def test_listing_remote_root_excludes_the_reserved_holding_area(process):
+def test_listing_remote_root_excludes_the_reserved_holding_area(process: Mock) -> None:
     mock_listing(
         process,
         file_entry(Path="inbox/photo.heic"),
@@ -247,7 +256,7 @@ def test_listing_remote_root_excludes_the_reserved_holding_area(process):
     ]
 
 
-def test_delete_files__passes_literal_verified_paths(process):
+def test_delete_files__passes_literal_verified_paths(process: Mock) -> None:
     Rclone().delete_files(
         source="cloud:Camera Uploads", paths=[Path("trip/# clip.mov"), Path("photo [1].heic")]
     )
@@ -271,24 +280,24 @@ def test_delete_files__passes_literal_verified_paths(process):
     )
 
 
-def test_delete_with_no_files_does_not_call_rclone(process):
+def test_delete_with_no_files_does_not_call_rclone(process: Mock) -> None:
     Rclone().delete_files(source="cloud:Camera Uploads", paths=[])
     process.assert_not_called()
 
 
 @pytest.mark.parametrize("source", ["cloud:", "cloud:/", "cloud:.photo-keeper-cleanup/data"])
-def test_delete_rejects_unscoped_or_recovery_folder(process, source):
+def test_delete_rejects_unscoped_or_recovery_folder(process: Mock, source: str) -> None:
     with pytest.raises(KeeperError, match="requires a named folder"):
         Rclone().delete_files(source=source, paths=[Path("photo.heic")])
     process.assert_not_called()
 
 
-def test__manifest__preserves_order_and_literal_filenames():
+def test__manifest__preserves_order_and_literal_filenames() -> None:
     paths = [Path("trip/# photo [1].jpg"), Path("ночь.mov")]
     assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"
 
 
-def test__parse_file__prefers_strongest_valid_hash():
+def test__parse_file__prefers_strongest_valid_hash() -> None:
     entry = Rclone._parse_file(
         file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40})
     )
@@ -296,7 +305,7 @@ def test__parse_file__prefers_strongest_valid_hash():
     assert entry.checksum == ("sha1", "a" * 40)
 
 
-def test__run__preserves_exit_code_and_stderr(process):
+def test__run__preserves_exit_code_and_stderr(process: Mock) -> None:
     process.side_effect = subprocess.CalledProcessError(7, ["rclone"], stderr="access denied\n")
     with pytest.raises(KeeperError, match=r"rclone copy failed \(exit 7\): access denied"):
         Rclone()._run("copy", "--", "cloud:inbox", "archive")

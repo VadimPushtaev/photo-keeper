@@ -6,17 +6,22 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from poetry.core.masonry import api as poetry
+from poetry.core.masonry.api import build_editable as build_editable
+from poetry.core.masonry.api import build_sdist as build_sdist
+from poetry.core.masonry.api import (
+    prepare_metadata_for_build_editable as prepare_metadata_for_build_editable,
+)
 
-build_sdist = poetry.build_sdist
-build_editable = poetry.build_editable
-prepare_metadata_for_build_editable = poetry.prepare_metadata_for_build_editable
 
-
-def get_requires_for_build_wheel(config_settings=None):
+def get_requires_for_build_wheel(config_settings: dict[str, object] | None = None) -> list[str]:
     return ["auditwheel>=6.8,<7", "patchelf>=0.17"]
 
 
-def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+def build_wheel(
+    wheel_directory: str,
+    config_settings: dict[str, object] | None = None,
+    metadata_directory: str | None = None,
+) -> str:
     output = Path(wheel_directory).resolve()
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as temp:

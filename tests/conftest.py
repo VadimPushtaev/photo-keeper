@@ -9,17 +9,17 @@ from .fake_rclone import FakeRclone
 
 
 @pytest.fixture(autouse=True)
-def isolate_chain_locks(monkeypatch, tmp_path):
+def isolate_chain_locks(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
 
 
 @pytest.fixture
-def remote():
+def remote() -> FakeRclone:
     return FakeRclone()
 
 
 @pytest.fixture
-def chain(tmp_path: Path, monkeypatch) -> ChainConfig:
+def chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ChainConfig:
     root = tmp_path / "photos"
     root.mkdir()
     monkeypatch.setattr(MediaReader, "capture_year", lambda path: None)

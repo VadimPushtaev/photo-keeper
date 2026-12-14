@@ -30,6 +30,27 @@ pycparser = ">=3.0,<4"
 pytest = ">=8.4,<10"
 ruff = ">=0.15,<0.17"
 pytest-cov = ">=6,<8"
+mypy = "^2.4.1"
+poetry-core = {version = ">=2.0,<3.0", python = "<4.0"}
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src", "tests", "build.py", "wheel_backend.py", "scripts"]
+mypy_path = ["typings", "src"]
+exclude = ["^src/photo_keeper/_lean_runtime/"]
+strict = true
+warn_unreachable = true
+disallow_any_expr = true
+disallow_any_decorated = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+strict_equality_for_none = true
+enable_error_code = ["ignore-without-code", "possibly-undefined", "redundant-expr", "explicit-override", "mutable-override"]
+
+[[tool.mypy.overrides]]
+# pytest mocks and deliberately malformed inputs are dynamic. Test signatures stay strict.
+module = "tests.*"
+disallow_any_expr = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

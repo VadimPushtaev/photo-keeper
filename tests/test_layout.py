@@ -6,18 +6,20 @@ from contextlib import nullcontext
 from copy import copy
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
+from typing import Never
 from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
+from photo_keeper.json_value import JsonValue
 from photo_keeper.layout import Folder, Layout
 
 from .tagged_layout import TaggedLayout
 
 
-def test_native_template_preserves_posix_names_and_integer_precision():
+def test_native_template_preserves_posix_names_and_integer_precision() -> None:
     name = os.fsdecode(b"\xff\\u00df")
     layout = Layout(Path("//Straße") / name / "{year}/{month}")
     assert layout.root == Path("//Straße") / name
@@ -33,7 +35,7 @@ def test_native_template_preserves_posix_names_and_integer_precision():
     assert Layout(Path("relative/{year}"), base=Path(".")).root == Path(".")
 
 
-def test_folder_list_preserves_base_and_skips_symlinks_on_another_thread(tmp_path):
+def test_folder_list_preserves_base_and_skips_symlinks_on_another_thread(tmp_path: Path) -> None:
     layout = Layout(tmp_path / "nested/{year}/{month}/raw", base=tmp_path)
     for year in ("0000", "0001"):
         (tmp_path / "nested" / year / "01/raw").mkdir(parents=True)
@@ -51,7 +53,7 @@ def test_folder_list_preserves_base_and_skips_symlinks_on_another_thread(tmp_pat
     assert Layout(layout.path.with_name("raw-link"), base=tmp_path).folders() == []
 
 
-def test_folder_record_from_lean_preserves_python_value_api(tmp_path):
+def test_folder_record_from_lean_preserves_python_value_api(tmp_path: Path) -> None:
     layout = Layout(tmp_path / "{month}")
     (tmp_path / "07").mkdir()
     (row,) = layout.folders()
@@ -62,10 +64,10 @@ def test_folder_record_from_lean_preserves_python_value_api(tmp_path):
     assert pickle.loads(pickle.dumps(row)) == row
     assert {row: True}[Folder(tmp_path / "07", month=7)]
     with pytest.raises(FrozenInstanceError):
-        row.year = 2026
+        row.year = 2026  # type: ignore[misc]  # Exercise runtime immutability.
 
 
-def test_old_folder_dataclass_pickle_loads_as_lean_record():
+def test_old_folder_dataclass_pickle_loads_as_lean_record() -> None:
     # Saved by the handwritten photo_keeper.layout.Folder before this migration.
     legacy = (
         b"ccopy_reg\n_reconstructor\np0\n(cphoto_keeper.layout\nFolder\np1\n"
@@ -78,22 +80,23 @@ def test_old_folder_dataclass_pickle_loads_as_lean_record():
     assert restored == Folder(Path("archive"), 2025)
 
 
-def test_folder_search_returns_all_matches_after_a_long_literal_prefix(tmp_path):
+def test_folder_search_returns_all_matches_after_a_long_literal_prefix(tmp_path: Path) -> None:
     parent = tmp_path.joinpath(*(["x"] * 97))
     (parent / "2024").mkdir(parents=True)
     (parent / "2025").mkdir()
     layout = Layout(parent / "{year}", base=tmp_path)
-    assert sorted(folder.year for folder in layout.folders()) == [2024, 2025]
+    folders = sorted(layout.folders(), key=lambda folder: folder.path)
+    assert [folder.year for folder in folders] == [2024, 2025]
 
 
-def test_folder_search_validates_root_at_call_time(tmp_path):
+def test_folder_search_validates_root_at_call_time(tmp_path: Path) -> None:
     link = tmp_path / "alias"
     link.symlink_to(tmp_path)
     with pytest.raises(KeeperError, match="symlink"):
         Layout(link / "{year}").folders()
 
 
-def test_folders__returns_a_snapshot(tmp_path):
+def test_folders__returns_a_snapshot(tmp_path: Path) -> None:
     layout = Layout(tmp_path / "{year}")
     (tmp_path / "2024").mkdir()
     first = layout.folders()
@@ -103,11 +106,11 @@ def test_folders__returns_a_snapshot(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["bad\x00name", "bad\ud800name"])
-def test_folder_walk_treats_invalid_literal_as_absent(tmp_path, name):
+def test_folder_walk_treats_invalid_literal_as_absent(tmp_path: Path, name: str) -> None:
     assert Layout(tmp_path / name).folders() == []
 
 
-def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_path):
+def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_path: Path) -> None:
     assert library.path.name == "libPhotoKeeper.so" and library.path.is_file()
     template = tmp_path / "{year}/{month}"
     layout = Layout(path=template)
@@ -119,10 +122,10 @@ def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_pat
     assert layout.render(month=4, year=21) == tmp_path / "0021/04"
     assert layout.overlaps(other=Layout(tmp_path))
     with pytest.raises(FrozenInstanceError):
-        layout.path = tmp_path
+        layout.path = tmp_path  # type: ignore[misc]  # Exercise runtime immutability.
 
 
-def test_copy_and_pickle_preserve_subclass_state(tmp_path):
+def test_copy_and_pickle_preserve_subclass_state(tmp_path: Path) -> None:
     original = TaggedLayout(tmp_path / "{year}", tag="keep")
     assert original.root == tmp_path
     for restored in (copy(original), pickle.loads(pickle.dumps(original))):
@@ -130,7 +133,7 @@ def test_copy_and_pickle_preserve_subclass_state(tmp_path):
         assert restored.root == tmp_path
 
 
-def test_pre_lean_dataclass_pickle_rebuilds_its_native_layout():
+def test_pre_lean_dataclass_pickle_rebuilds_its_native_layout() -> None:
     # Protocol 0 pickle from Layout(Path("archive/{year}")) before the Lean migration.
     legacy = (
         b"ccopy_reg\n_reconstructor\np0\n(cphoto_keeper.layout\nLayout\np1\n"
@@ -143,7 +146,9 @@ def test_pre_lean_dataclass_pickle_rebuilds_its_native_layout():
     assert restored.render(7, 1) == Path("archive/0007")
 
 
-def test_folder_walk_round_trips_filesystem_bytes_and_propagates_scan_errors(tmp_path):
+def test_folder_walk_round_trips_filesystem_bytes_and_propagates_scan_errors(
+    tmp_path: Path,
+) -> None:
     raw = tmp_path / os.fsdecode(b"camera-\xff")
     (raw / "0017").mkdir(parents=True)
     layout = Layout(raw / "{year}")
@@ -153,7 +158,7 @@ def test_folder_walk_round_trips_filesystem_bytes_and_propagates_scan_errors(tmp
     assert Path(exc.value.filename) == tmp_path / "missing"
 
 
-def test_folder_walk_checks_the_explicit_base_and_parent_components(tmp_path):
+def test_folder_walk_checks_the_explicit_base_and_parent_components(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         Layout(tmp_path / "source", base=tmp_path / "outside").folders()
     with pytest.raises(ValueError):
@@ -162,7 +167,7 @@ def test_folder_walk_checks_the_explicit_base_and_parent_components(tmp_path):
         Layout(tmp_path / "../{year}", base=tmp_path).folders()
 
 
-def test_folder_walk_skips_known_regular_file_in_listable_directory(tmp_path):
+def test_folder_walk_skips_known_regular_file_in_listable_directory(tmp_path: Path) -> None:
     (tmp_path / "2024").touch()
     tmp_path.chmod(0o400)
     try:
@@ -177,7 +182,9 @@ def test_folder_walk_skips_known_regular_file_in_listable_directory(tmp_path):
         tmp_path.chmod(0o700)
 
 
-def test_entry_type_error_only_propagates_for_a_matching_date(tmp_path, monkeypatch):
+def test_entry_type_error_only_propagates_for_a_matching_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     entry = Mock()
     entry.is_dir.side_effect = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
     monkeypatch.setattr(os, "scandir", lambda fd: nullcontext([entry]))
@@ -194,10 +201,12 @@ def test_entry_type_error_only_propagates_for_a_matching_date(tmp_path, monkeypa
     assert error.value.filename == str(tmp_path / "2024")
 
 
-def test_failed_directory_scan_closes_descriptor_and_reports_path(tmp_path, monkeypatch):
+def test_failed_directory_scan_closes_descriptor_and_reports_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     descriptors = []
 
-    def fail(fd):
+    def fail(fd: int) -> Never:
         descriptors.append(fd)
         raise OSError(errno.EIO, os.strerror(errno.EIO))
 
@@ -210,7 +219,7 @@ def test_failed_directory_scan_closes_descriptor_and_reports_path(tmp_path, monk
     assert closed.value.errno == errno.EBADF
 
 
-def test_overlaps_returns_python_booleans_and_render_keeps_large_signed_years():
+def test_overlaps_returns_python_booleans_and_render_keeps_large_signed_years() -> None:
     layout = Layout(Path("archive/{year}"))
     assert layout.overlaps(Layout(Path("archive/2024"))) is True
     assert layout.overlaps(Layout(Path("archive/raw"))) is False
@@ -218,7 +227,9 @@ def test_overlaps_returns_python_booleans_and_render_keeps_large_signed_years():
         assert layout.render(year, 1) == Path("archive") / str(year)
 
 
-def test_folder_walk_reraises_the_original_callback_exception(tmp_path, monkeypatch):
+def test_folder_walk_reraises_the_original_callback_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     interrupted = KeyboardInterrupt("cancelled")
     monkeypatch.setattr(os, "scandir", Mock(side_effect=interrupted))
     with pytest.raises(KeyboardInterrupt) as raised:
@@ -226,11 +237,21 @@ def test_folder_walk_reraises_the_original_callback_exception(tmp_path, monkeypa
     assert raised.value is interrupted
 
 
-def test_interrupt_while_entering_python_from_lean(tmp_path, monkeypatch):
+def test_interrupt_while_entering_python_from_lean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
 
-    def interrupted(*args):
+    def interrupted(*args: object) -> Never:
         raise KeyboardInterrupt("cancelled")
 
     monkeypatch.setattr("photo_keeper._layout_fs.query", interrupted)
     with pytest.raises(KeyboardInterrupt, match="cancelled"):
         Layout(tmp_path / "{year}").folders()
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [([0, 255], True), ([-1], False), ([256], False), ([True], False), ("name", False)],
+)
+def test__is_octets(value: JsonValue, expected: bool) -> None:
+    assert Layout._is_octets(value) is expected

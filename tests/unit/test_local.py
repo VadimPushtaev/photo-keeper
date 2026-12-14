@@ -14,9 +14,10 @@ from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.file_publisher import FilePublisher
 from photo_keeper.storage.local_storage import LocalStorage
+from tests.fake_rclone import FakeRclone
 
 
-def test_relative__starts_at_the_matched_folder(tmp_path):
+def test_relative__starts_at_the_matched_folder(tmp_path: Path) -> None:
     layout = Layout(tmp_path / "{year}")
     folder = Folder(tmp_path / "2024", year=2024)
     item = LocalFile(layout=layout, folder=folder, path=folder.path / "trip/mountain.jpg")
@@ -24,7 +25,7 @@ def test_relative__starts_at_the_matched_folder(tmp_path):
 
 
 class TestLocalCleanup:
-    def test_init(self, tmp_path, remote):
+    def test_init(self, tmp_path: Path, remote: FakeRclone) -> None:
         entries = [remote.add(path="DCIM/PHOTO.JPG")]
         cleanup = LocalCleanup(client=remote, upstream=entries)
         entries.clear()
@@ -37,7 +38,7 @@ class TestLocalCleanup:
 
 
 class TestLocalFileScanner:
-    def test_files__nested_route_owns_its_files(self, tmp_path):
+    def test_files__nested_route_owns_its_files(self, tmp_path: Path) -> None:
         inbox = Layout(tmp_path)
         videos = Layout(tmp_path / "videos")
         videos.path.mkdir()
@@ -52,7 +53,7 @@ class TestLocalFileScanner:
             (videos.path, Path("scene.mov")),
         ]
 
-    def test_snapshot__records_relative_path_size_and_checksum(self, tmp_path):
+    def test_snapshot__records_relative_path_size_and_checksum(self, tmp_path: Path) -> None:
         folder = tmp_path / "2024"
         folder.mkdir()
         (folder / "a.jpg").write_bytes(b"xyz")
@@ -66,7 +67,7 @@ class TestLocalFileScanner:
             )
         ]
 
-    def test__ignore_missing__propagates_other_walk_errors(self):
+    def test__ignore_missing__propagates_other_walk_errors(self) -> None:
         assert LocalFileScanner._ignore_missing(FileNotFoundError()) is None
         error = PermissionError("directory denied")
         with pytest.raises(PermissionError) as caught:
@@ -76,7 +77,7 @@ class TestLocalFileScanner:
 
 class TestLocalStepProcessor:
     @pytest.mark.parametrize("dry_run", [True, False])
-    def test_run__copies_or_previews_nested_source(self, tmp_path, dry_run):
+    def test_run__copies_or_previews_nested_source(self, tmp_path: Path, dry_run: bool) -> None:
         source = Layout(tmp_path / "input")
         target = Layout(tmp_path / "out")
         raw = source.path / "trip/a.jpg"
@@ -95,7 +96,7 @@ class TestLocalStepProcessor:
             assert archived.read_bytes() == b"abc"
         assert raw.read_bytes() == b"abc"
 
-    def test__destination__routes_video_using_source_folder_date(self, tmp_path):
+    def test__destination__routes_video_using_source_folder_date(self, tmp_path: Path) -> None:
         layout = Layout(tmp_path / "{year}/{month}")
         folder = Folder(tmp_path / "2020/09", year=2020, month=9)
         item = LocalFile(layout=layout, folder=folder, path=folder.path / "trip/clip.MOV")
@@ -113,7 +114,9 @@ class TestLocalStepProcessor:
             tmp_path / "archive/2020/09/video/trip/clip.MOV",
         )
 
-    def test__copy_original__refuses_changed_source_and_removes_staging(self, tmp_path):
+    def test__copy_original__refuses_changed_source_and_removes_staging(
+        self, tmp_path: Path
+    ) -> None:
         raw = tmp_path / "input.jpg"
         raw.write_bytes(b"new")
         archive = tmp_path / "out" / raw.name

@@ -1,6 +1,7 @@
 import json
 import subprocess
 from datetime import date
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -27,7 +28,9 @@ from photo_keeper.media.media_reader import MediaReader
         ({}, None),
     ],
 )
-def test_capture_year__prioritizes_valid_photo_and_video_tags(tmp_path, monkeypatch, tags, year):
+def test_capture_year__prioritizes_valid_photo_and_video_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tags: dict[str, object], year: int | None
+) -> None:
     process = Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps([tags])))
     monkeypatch.setattr(subprocess, "run", process)
     path = tmp_path / "Файл with spaces.mov"
@@ -35,7 +38,9 @@ def test_capture_year__prioritizes_valid_photo_and_video_tags(tmp_path, monkeypa
     assert process.call_args.args[0][-1] == str(path)
 
 
-def test_read__extracts_capture_date_and_camera(tmp_path, monkeypatch):
+def test_read__extracts_capture_date_and_camera(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tags = {"Make": "Nikon", "DateTimeOriginal": "2024:02:29 23:40:00"}
     process = Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps([tags])))
     monkeypatch.setattr(subprocess, "run", process)
@@ -47,7 +52,9 @@ def test_read__extracts_capture_date_and_camera(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "output,code", [("", 1), ("[]", 0), ("{}", 0), ('{"x":true}', 0), ("[1]", 0), ("[{}]", 2)]
 )
-def test_unexpected_exiftool_responses_fail(tmp_path, monkeypatch, output, code):
+def test_unexpected_exiftool_responses_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, code: int
+) -> None:
     monkeypatch.setattr(
         subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], code, output))
     )
@@ -55,14 +62,16 @@ def test_unexpected_exiftool_responses_fail(tmp_path, monkeypatch, output, code)
         MediaReader.capture_year(tmp_path / "photo.jpg")
 
 
-def test_unsupported_metadata_response_can_fall_back(tmp_path, monkeypatch):
+def test_unsupported_metadata_response_can_fall_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         subprocess, "run", Mock(return_value=subprocess.CompletedProcess([], 1, "[{}]"))
     )
     assert MediaReader.capture_year(tmp_path / "unknown.bin") is None
 
 
-def test_missing_exiftool_is_reported(tmp_path, monkeypatch):
+def test_missing_exiftool_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(subprocess, "run", Mock(side_effect=FileNotFoundError()))
     with pytest.raises(KeeperError, match="ExifTool is required"):
         MediaReader.capture_year(tmp_path / "photo.jpg")

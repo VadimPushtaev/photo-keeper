@@ -116,7 +116,11 @@ class RemoteStepProcessor:
         unknown = len(entries) - len(known)
         if unknown:
             total += f" listed, {unknown} with unknown size"
-        largest = max(known, key=lambda entry: entry.size)
+
+        def listed_size(entry: RemoteFile) -> int:
+            return entry.size
+
+        largest = max(known, key=listed_size)
         logger.info(
             "Downloading batch %d/%d (%s, %s). Largest listed file is %s (%s).",
             number,

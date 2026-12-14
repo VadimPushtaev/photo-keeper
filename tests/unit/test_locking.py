@@ -2,13 +2,15 @@ import errno
 import fcntl
 import json
 from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 
 import pytest
 
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
-from photo_keeper.locking.path_access import PathAccess
+from photo_keeper.locking.path_access import AccessMode, PathAccess
 from photo_keeper.locking.run_locks import RunLocks
 
 
@@ -22,7 +24,9 @@ from photo_keeper.locking.run_locks import RunLocks
         (("/archive", "delete"), ("cloud:/archive", "delete"), False),
     ],
 )
-def test_conflicts__is_symmetric(first, second, expected):
+def test_conflicts__is_symmetric(
+    first: tuple[str, AccessMode], second: tuple[str, AccessMode], expected: bool
+) -> None:
     left = PathAccess(path=Path(first[0]), mode=first[1])
     right = PathAccess(path=Path(second[0]), mode=second[1])
     assert left.conflicts(right) is expected
@@ -30,12 +34,14 @@ def test_conflicts__is_symmetric(first, second, expected):
 
 
 class TestRunLocks:
-    def test_for_user(self, monkeypatch, tmp_path):
+    def test_for_user(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         home = tmp_path / "user"
         monkeypatch.setenv("HOME", str(home))
         assert RunLocks.for_user().directory == home / ".local/state/photo-keeper/locks"
 
-    def test_destination__exclusive_writer_is_rejected_while_readers_hold_lock(self, tmp_path):
+    def test_destination__exclusive_writer_is_rejected_while_readers_hold_lock(
+        self, tmp_path: Path
+    ) -> None:
         with RunLocks.destination(root=tmp_path, shared=True):
             with RunLocks.destination(root=tmp_path, shared=True):
                 with (
@@ -46,7 +52,7 @@ class TestRunLocks:
         with RunLocks.destination(root=tmp_path):
             assert (tmp_path / ".photo-keeper.lock").is_file()
 
-    def test_chain__rejects_duplicate_name_and_releases_it(self, tmp_path):
+    def test_chain__rejects_duplicate_name_and_releases_it(self, tmp_path: Path) -> None:
         locks = RunLocks(directory=tmp_path)
         with locks.chain(name="phone", steps=()):
             with (
@@ -57,7 +63,9 @@ class TestRunLocks:
         with locks.chain(name="phone", steps=()):
             assert list(locks._active_runs()) == [("phone", [])]
 
-    def test__accesses__deletion_of_previous_includes_all_its_routes(self, tmp_path, copy_step):
+    def test__accesses__deletion_of_previous_includes_all_its_routes(
+        self, tmp_path: Path, copy_step: StepConfig
+    ) -> None:
         video = Layout(tmp_path / "video")
         organize = replace(
             copy_step,
@@ -80,7 +88,9 @@ class TestRunLocks:
             PathAccess(path=video.path, mode="delete"),
         ]
 
-    def test__active_runs__removes_abandoned_records_and_reads_active_legacy_modes(self, tmp_path):
+    def test__active_runs__removes_abandoned_records_and_reads_active_legacy_modes(
+        self, tmp_path: Path
+    ) -> None:
         stale = tmp_path / ".photo-keeper-run-stale"
         stale.write_text("partial record")
         active = tmp_path / ".photo-keeper-run-active"
@@ -99,7 +109,32 @@ class TestRunLocks:
             ]
         assert not stale.exists()
 
-    def test__open_lock__refuses_symlink(self, tmp_path):
+    @pytest.mark.parametrize(
+        "record",
+        [
+            "{",
+            "{}",
+            "[1, []]",
+            '["phone", [123]]',
+            '["phone", [["/raw", "unknown"]]]',
+        ],
+    )
+    def test__read_record__rejects_invalid_active_locks(self, record: str) -> None:
+        with pytest.raises(KeeperError, match="active lock record"):
+            RunLocks._read_record(StringIO(record))
+
+    def test__read_record__preserves_access_modes(self) -> None:
+        record = StringIO('["phone", [["/in", false], ["/out", "publish"], ["/raw", true]]]')
+        assert RunLocks._read_record(record) == (
+            "phone",
+            [
+                PathAccess(path=Path("/in"), mode="read"),
+                PathAccess(path=Path("/out"), mode="publish"),
+                PathAccess(path=Path("/raw"), mode="delete"),
+            ],
+        )
+
+    def test__open_lock__refuses_symlink(self, tmp_path: Path) -> None:
         target = tmp_path / "existing"
         target.write_text("keep")
         alias = tmp_path / "alias"
