@@ -47,7 +47,7 @@ def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(
 
 
 @pytest.mark.parametrize(
-    "kind,expected",
+    ("kind", "expected"),
     [
         ("copy", RunResult(copied=2, unchanged=3, planned=4, failed=6)),
         ("organize", RunResult(sorted=2, sort_unchanged=3, sort_planned=4, failed=6)),
@@ -70,12 +70,14 @@ class TestUpstreamFiles:
         assert upstream.names == {"trip/strasse.jpg", "other.jpg", "unknown.jpg"}
         assert dict(upstream.by_size) == {5: [first, second], -1: [unknown]}
 
-    @pytest.mark.parametrize("data,expected", [(b"abc", True), (b"xyz", False)])
+    @pytest.mark.parametrize(("data", "expected"), [(b"abc", True), (b"xyz", False)])
     def test_contains__compares_content_across_hash_algorithms(
-        self, tmp_path: Path, remote: FakeRclone, data: bytes, expected: bool
+        self, *, tmp_path: Path, remote: FakeRclone, data: bytes, expected: bool
     ) -> None:
         earlier = remote.add(
-            path="earlier.jpg", size=3, checksum=("sha1", hashlib.sha1(data).hexdigest())
+            path="earlier.jpg",
+            size=3,
+            checksum=("sha1", hashlib.sha1(data, usedforsecurity=False).hexdigest()),
         )
         local = tmp_path / "renamed.jpg"
         local.write_bytes(b"abc")
@@ -111,7 +113,7 @@ class TestChainRunner:
 
     @pytest.mark.parametrize("still_upstream", [True, False])
     def test__clean_steps__protects_files_present_in_earlier_inputs(
-        self, tmp_path: Path, remote: FakeRclone, copy_step: StepConfig, still_upstream: bool
+        self, *, tmp_path: Path, remote: FakeRclone, copy_step: StepConfig, still_upstream: bool
     ) -> None:
         assert isinstance(copy_step.source, str)
         entry = remote.add(path="photo.jpg", data=b"new")
@@ -143,7 +145,7 @@ class TestChainRunner:
 
     @pytest.mark.parametrize("delete_source", [True, False])
     def test__validated_roots__locks_local_input_only_for_deletion(
-        self, tmp_path: Path, copy_step: StepConfig, delete_source: bool
+        self, *, tmp_path: Path, copy_step: StepConfig, delete_source: bool
     ) -> None:
         source, target, route = (Layout(tmp_path / name) for name in ("inbox", "archive", "video"))
         for layout in (source, target, route):

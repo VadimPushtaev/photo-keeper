@@ -15,7 +15,7 @@ class ConfigValues:
             raise ConfigError(
                 f"{label} must be a nonempty name or path without surrounding whitespace."
             )
-        if any(ord(char) < 32 for char in value):
+        if any(char < " " for char in value):
             raise ConfigError(f"{label} must not contain control characters.")
         return value
 

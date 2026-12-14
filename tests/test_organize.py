@@ -48,7 +48,7 @@ def raw_file(
 
 
 @pytest.mark.parametrize(
-    "name,camera,expected",
+    ("name", "camera", "expected"),
     [
         ("photo.HEIC", False, "photo.HEIC"),
         ("photo.jpg", True, "photo.jpg"),
@@ -61,7 +61,8 @@ def raw_file(
         ("download.webp", False, "download.webp"),
     ],
 )
-def test_sort_classifies_and_preserves_original_bytes_and_mtime(
+def test_sort_classifies_and_preserves_original_bytes_and_mtime(  # noqa: PLR0913 -- fixtures and cases
+    *,
     remote: FakeRclone,
     monthly: ChainConfig,
     monkeypatch: pytest.MonkeyPatch,
@@ -163,7 +164,7 @@ def test_changed_input_does_not_publish_or_delete(
 
 
 @pytest.mark.parametrize(
-    "delete,source_left,raw_left",
+    ("delete", "source_left", "raw_left"),
     [
         (DeletionConfig(), True, True),
         (DeletionConfig(source=True), False, True),
@@ -172,6 +173,7 @@ def test_changed_input_does_not_publish_or_delete(
     ],
 )
 def test_cleanup_flags_are_independent_and_archive_is_terminal(
+    *,
     remote: FakeRclone,
     monthly: ChainConfig,
     delete: DeletionConfig,
@@ -221,7 +223,8 @@ def test_dry_run_only_plans_actions_whose_prerequisites_currently_exist(
     assert (preview.source_deleted, preview.raw_deleted, preview.sorted) == (0, 0, 0)
     assert all(path.exists() for path in (original, copy, pending))
     assert not (phone(monthly) / "07/month-absent.heic").exists()
-    assert not remote.downloads and not remote.removed
+    assert not remote.downloads
+    assert not remote.removed
 
 
 @pytest.mark.parametrize("reason", ["same name", "same bytes", "unknown checksum", "unknown size"])
@@ -276,7 +279,7 @@ def test_cloud_cleanup_checks_fresh_listing_against_output(
     list_files = remote.list_files
     raw = phone(monthly) / "__raw__/photo.heic"
 
-    def fresh_list(source: str, recursive: bool) -> list[RemoteFile]:
+    def fresh_list(*, source: str, recursive: bool) -> list[RemoteFile]:
         if raw.is_file():
             if changed == "local":
                 raw.write_bytes(b"other")
@@ -291,7 +294,8 @@ def test_cloud_cleanup_checks_fresh_listing_against_output(
     )
     assert result.failed == 0
     assert result.source_deleted == 0
-    assert remote.entries and not remote.removed
+    assert remote.entries
+    assert not remote.removed
     assert raw.read_bytes() == (b"other" if changed == "local" else b"media")
 
 

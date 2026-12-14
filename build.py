@@ -30,7 +30,7 @@ class _HeaderParser(TypedDict):
 def write_header_model(header: Path, dest: Path) -> None:
     """Run upstream's ABI discovery at build time, including on glibc systems."""
     source = UPSTREAM / "lean_py/_parse.py"
-    parser = cast(_HeaderParser, runpy.run_path(str(source)))
+    parser = cast("_HeaderParser", runpy.run_path(str(source)))
     cleaned = parser["_preprocess"](header)
     try:
         # glibc declares math functions taking _Float128. lean.py only extracts Lean symbols.
@@ -86,7 +86,7 @@ def build() -> None:
         write_header_model(prefix / "include/lean/lean.h", stage / "_parse.py")
         compiler: object = sysconfig.get_config_var("CC")
         if not isinstance(compiler, str):
-            raise RuntimeError("Python does not specify a C compiler in sysconfig.")
+            raise RuntimeError("Python does not specify a C compiler in sysconfig.")  # noqa: TRY004
         subprocess.run(
             [
                 *shlex.split(compiler),

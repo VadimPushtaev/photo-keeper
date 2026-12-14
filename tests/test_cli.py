@@ -72,7 +72,7 @@ def test_bad_config_returns_error(tmp_path: Path, caplog: pytest.LogCaptureFixtu
 
 
 @pytest.mark.parametrize(
-    "error,code",
+    ("error", "code"),
     [
         (KeeperError("cloud error"), 1),
         (PermissionError("access denied"), 1),

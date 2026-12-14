@@ -32,7 +32,7 @@ class Rclone:
         if self.requests_per_second is not None:
             command.extend(("--tpslimit", str(self.requests_per_second), "--tpslimit-burst", "1"))
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: S603 -- rclone receives an argv list.
                 [*command, *arguments],
                 check=True,
                 text=True,
@@ -133,7 +133,7 @@ class Rclone:
             part in {"", ".", ".."}
             or "\\" in part
             or ":" in part
-            or any(ord(char) < 32 for char in part)
+            or any(char < " " for char in part)
             for part in name.split("/")
         ):
             raise KeeperError(f"rclone returned an unsafe file path: {name!r}")

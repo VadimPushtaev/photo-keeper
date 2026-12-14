@@ -9,7 +9,7 @@ from photo_keeper.storage.local_storage import LocalStorage
 class UpstreamFiles:
     """A fresh listing of earlier inputs, including uncertain matches."""
 
-    def __init__(self, *, entries: Sequence[RemoteFile], storage: LocalStorage):
+    def __init__(self, *, entries: Sequence[RemoteFile], storage: LocalStorage) -> None:
         self.storage = storage
         self.names = {entry.path.as_posix().casefold() for entry in entries}
         self.by_size: dict[int, list[RemoteFile]] = defaultdict(list)

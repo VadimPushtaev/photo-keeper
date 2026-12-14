@@ -77,7 +77,7 @@ class TestLocalFileScanner:
 
 class TestLocalStepProcessor:
     @pytest.mark.parametrize("dry_run", [True, False])
-    def test_run__copies_or_previews_nested_source(self, tmp_path: Path, dry_run: bool) -> None:
+    def test_run__copies_or_previews_nested_source(self, *, tmp_path: Path, dry_run: bool) -> None:
         source = Layout(tmp_path / "input")
         target = Layout(tmp_path / "out")
         raw = source.path / "trip/a.jpg"

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from photo_keeper.config.deletion_config import DeletionConfig
@@ -16,7 +16,7 @@ class ChainConfig:
     recursive: bool = True
     date_source: str = "capture"
     sort_by_month: bool = False
-    delete: DeletionConfig = DeletionConfig()
+    delete: DeletionConfig = field(default_factory=DeletionConfig)
     steps: tuple[StepConfig, ...] = ()
 
     def resolved_steps(self) -> tuple[StepConfig, ...]:
