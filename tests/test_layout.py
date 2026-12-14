@@ -4,14 +4,17 @@ import pickle
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import copy
-from dataclasses import FrozenInstanceError, dataclass, replace
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
-from photo_keeper.layout import Folder, Layout, _lib
+from photo_keeper.layout import Folder, Layout
+
+from .tagged_layout import TaggedLayout
 
 
 def test_native_template_preserves_posix_names_and_integer_precision():
@@ -90,7 +93,7 @@ def test_folder_search_validates_root_at_call_time(tmp_path):
         Layout(link / "{year}").folders()
 
 
-def test_folder_list_is_a_snapshot(tmp_path):
+def test_folders__returns_a_snapshot(tmp_path):
     layout = Layout(tmp_path / "{year}")
     (tmp_path / "2024").mkdir()
     first = layout.folders()
@@ -105,7 +108,7 @@ def test_folder_walk_treats_invalid_literal_as_absent(tmp_path, name):
 
 
 def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_path):
-    assert _lib.path.name == "libPhotoKeeper.so" and _lib.path.is_file()
+    assert library.path.name == "libPhotoKeeper.so" and library.path.is_file()
     template = tmp_path / "{year}/{month}"
     layout = Layout(path=template)
     assert layout.root == tmp_path  # Materialize the native handle before pickling.
@@ -117,11 +120,6 @@ def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_pat
     assert layout.overlaps(other=Layout(tmp_path))
     with pytest.raises(FrozenInstanceError):
         layout.path = tmp_path
-
-
-@dataclass(frozen=True)
-class TaggedLayout(Layout):
-    tag: str = "default"
 
 
 def test_copy_and_pickle_preserve_subclass_state(tmp_path):
@@ -229,11 +227,10 @@ def test_folder_walk_reraises_the_original_callback_exception(tmp_path, monkeypa
 
 
 def test_interrupt_while_entering_python_from_lean(tmp_path, monkeypatch):
-    from photo_keeper import _layout_fs
 
     def interrupted(*args):
         raise KeyboardInterrupt("cancelled")
 
-    monkeypatch.setattr(_layout_fs, "query", interrupted)
+    monkeypatch.setattr("photo_keeper._layout_fs.query", interrupted)
     with pytest.raises(KeyboardInterrupt, match="cancelled"):
         Layout(tmp_path / "{year}").folders()

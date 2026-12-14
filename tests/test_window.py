@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper.backup import run_chain
-from photo_keeper.config import ConfigError, StepConfig, load_config
+from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.config_error import ConfigError
+from photo_keeper.config.config_loader import ConfigLoader
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
-from photo_keeper.rclone import Rclone
+from photo_keeper.remote.rclone import Rclone
 
 BOUNDS = "modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-01T00:00:00+03:00"
 REMOTE = 'from = { rclone = "cloud:Camera Uploads" }'
@@ -23,7 +25,7 @@ def configure(root, *, source=REMOTE, bounds=BOUNDS, delete=False):
         f'{source}\nto = "{root}/{{year}}/raw"\ndate_source = "modified"\n'
         f"delete_source = {str(delete).lower()}\nwindow = {{ {bounds} }}\n",
     )
-    return load_config(path).chains[0]
+    return ConfigLoader.load(path).chains[0]
 
 
 @pytest.mark.parametrize(
@@ -59,21 +61,21 @@ def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(tmp_pa
         "unknown.jpg": None,
     }
     for name, stamp in stamps.items():
-        remote.add(name, modified=datetime.fromisoformat(stamp) if stamp else None)
+        remote.add(path=name, modified=datetime.fromisoformat(stamp) if stamp else None)
     with caplog.at_level("INFO"):
-        preview = run_chain(remote, chain, dry_run=True)
+        preview = ChainRunner(client=remote).run(chain=chain, dry_run=True)
     assert preview.planned == 3
     assert "3 eligible, 2 outside, 1 without a modification time" in caplog.text
     assert not remote.downloads and not (tmp_path / "2025").exists()
 
-    run = run_chain(remote, chain)
+    run = ChainRunner(client=remote).run(chain=chain)
     assert run.copied == 3 and not run.failed
     assert {path for _, path in remote.downloads} == {
         Path("start.jpg"),
         Path("naive-start.jpg"),
         Path("sub/end-minus-one.jpg"),
     }
-    repeat = run_chain(remote, chain)
+    repeat = ChainRunner(client=remote).run(chain=chain)
     assert repeat.unchanged == 3 and repeat.copied == 0
     assert len(remote.downloads) == 3
 
@@ -85,13 +87,13 @@ def test_source_cleanup_leaves_even_verified_files_outside_window(tmp_path, remo
         ("eligible.jpg", "2025-06-01T00:00:00+03:00"),
         ("excluded.jpg", "2025-07-01T00:00:00+03:00"),
     ]:
-        remote.add(name, content, modified=datetime.fromisoformat(stamp))
+        remote.add(path=name, data=content, modified=datetime.fromisoformat(stamp))
         path = tmp_path / "2025/raw" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
-    assert run_chain(remote, chain, dry_run=True).source_delete_planned == 1
+    assert ChainRunner(client=remote).run(chain=chain, dry_run=True).source_delete_planned == 1
     assert not remote.removed
-    assert run_chain(remote, chain).source_deleted == 1
+    assert ChainRunner(client=remote).run(chain=chain).source_deleted == 1
     assert remote.removed == [Path("eligible.jpg")]
 
 
@@ -99,21 +101,21 @@ def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(tmp_
     chain = configure(tmp_path)
     content = b"file from an earlier import"
     remote.add(
-        "excluded.jpg",
-        content,
+        path="excluded.jpg",
+        data=content,
         modified=datetime.fromisoformat("2025-07-01T00:00:00+03:00"),
     )
     raw = tmp_path / "2025/raw/excluded.jpg"
     raw.parent.mkdir(parents=True)
     raw.write_bytes(content)
     sort = StepConfig(
-        "sort",
-        "previous",
-        Layout(tmp_path / "archive"),
+        kind="sort",
+        source="previous",
+        destination=Layout(tmp_path / "archive"),
         date_source="modified",
         delete_source=True,
     )
-    result = run_chain(remote, replace(chain, steps=(*chain.steps, sort)))
+    result = ChainRunner(client=remote).run(chain=replace(chain, steps=(*chain.steps, sort)))
     assert result.sorted == 1 and result.raw_deleted == 0
     assert raw.read_bytes() == content
     assert (tmp_path / "archive/excluded.jpg").read_bytes() == content
@@ -122,12 +124,12 @@ def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(tmp_
 def test_mailru_hash_mismatch_prevents_publication(tmp_path, remote):
     chain = configure(tmp_path)
     remote.add(
-        "bad.jpg",
-        b"stray",
+        path="bad.jpg",
+        data=b"stray",
         checksum=("mailru", b"other".ljust(20, b"\0").hex()),
         modified=datetime.fromisoformat("2025-06-01T00:00:00+03:00"),
     )
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
     assert result.failed == 1 and result.copied == 0
     assert not (tmp_path / "2025/raw/bad.jpg").exists()
 
@@ -142,4 +144,4 @@ def test_installed_rclone_computes_mailru_hashes(tmp_path):
             if len(content) <= 20
             else hashlib.sha1(b"mrCloud" + content + str(len(content)).encode()).hexdigest()
         )
-        assert Rclone(config_file=Path("/dev/null")).hashsum("mailru", path) == expected
+        assert Rclone(config_file=Path("/dev/null")).hashsum(kind="mailru", path=path) == expected

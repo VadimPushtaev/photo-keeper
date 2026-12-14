@@ -22,7 +22,7 @@ def _file_kind(path: str) -> str:
     return "symlink" if stat.S_ISLNK(mode) else "other"
 
 
-def _directory_entries(path: str, pattern: str) -> str:
+def _directory_entries(*, path: str, pattern: str) -> str:
     matches = re.compile(pattern).fullmatch
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -54,7 +54,7 @@ def _directory_entries(path: str, pattern: str) -> str:
 def query(encoded_path: bytes, pattern: str) -> str | BaseException:
     try:
         path = encoded_path.decode("utf-8", "surrogatepass")
-        return _directory_entries(path, pattern) if pattern else _file_kind(path)
+        return _directory_entries(path=path, pattern=pattern) if pattern else _file_kind(path)
     except BaseException as error:
         # lean.py translates Python exceptions into strings. Return the object to re-raise it.
         return error

@@ -30,10 +30,10 @@ class DropboxHasher:
             blocks.update(self._block.digest())
         return blocks.hexdigest()
 
-
-def hash_file(path: Path) -> str:
-    hasher = DropboxHasher()
-    with path.open("rb") as file:
-        while chunk := file.read(1024 * 1024):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+    @classmethod
+    def hash_file(cls, path: Path) -> str:
+        hasher = cls()
+        with path.open("rb") as file:
+            while chunk := file.read(1024 * 1024):
+                hasher.update(chunk)
+        return hasher.hexdigest()

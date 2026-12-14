@@ -1,74 +1,26 @@
-"""List, copy, and delete files through named rclone remotes."""
-
 import json
 import re
 import subprocess
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from photo_keeper.errors import KeeperError
+from photo_keeper.remote.remote_file import RemoteFile
 
 _HASH_LENGTHS = {"sha256": 64, "dropbox": 64, "sha1": 40, "md5": 32, "quickxor": 40, "mailru": 40}
 HOLD_FOLDER = ".photo-keeper-cleanup"
 
 
-def _manifest(paths: Sequence[Path]) -> str:
-    return "".join(f"{path.as_posix()}\n" for path in paths)
-
-
-@dataclass(frozen=True)
-class RemoteFile:
-    path: Path
-    size: int
-    modified: datetime | None
-    checksum: tuple[str, str] | None
-
-
-def _parse_file(item: object) -> RemoteFile:
-    if not isinstance(item, dict):
-        raise KeeperError("rclone returned an invalid file listing.")
-    name = item.get("Path")
-    if not isinstance(name, str) or any(
-        part in {"", ".", ".."}
-        or "\\" in part
-        or ":" in part
-        or any(ord(char) < 32 for char in part)
-        for part in name.split("/")
-    ):
-        raise KeeperError(f"rclone returned an unsafe file path: {name!r}")
-    size = item.get("Size")
-    if type(size) is not int or size < -1:
-        raise KeeperError(f"rclone returned an invalid size for {name!r}.")
-
-    timestamp = item.get("ModTime")
-    try:
-        modified = datetime.fromisoformat(timestamp) if timestamp else None
-    except (ValueError, TypeError) as exc:
-        raise KeeperError(f"rclone returned an invalid modification date for {name!r}.") from exc
-    if modified is not None and modified.year == 1:
-        modified = None  # rclone uses Go's zero time for unavailable dates.
-
-    hashes = item.get("Hashes") or {}
-    if not isinstance(hashes, dict):
-        raise KeeperError(f"rclone returned invalid hashes for {name!r}.")
-    for kind, length in _HASH_LENGTHS.items():
-        digest = hashes.get(kind)
-        if digest and isinstance(digest, str) and re.fullmatch(rf"[0-9a-fA-F]{{{length}}}", digest):
-            return RemoteFile(Path(name), size, modified, (kind, digest.lower()))
-    return RemoteFile(Path(name), size, modified, None)
-
-
 class Rclone:
     def __init__(
-        self, config_file: Path | None = None, *, requests_per_second: float | None = None
+        self, *, config_file: Path | None = None, requests_per_second: float | None = None
     ) -> None:
         self.config_file = config_file
         self.requests_per_second = requests_per_second
 
     def with_request_limit(self, requests_per_second: float) -> "Rclone":
-        return Rclone(self.config_file, requests_per_second=requests_per_second)
+        return Rclone(config_file=self.config_file, requests_per_second=requests_per_second)
 
     def _run(
         self, *arguments: str, inherit_output: bool = False, input_text: str | None = None
@@ -97,7 +49,7 @@ class Rclone:
     def configure(self) -> None:
         self._run("config", inherit_output=True)
 
-    def list_files(self, source: str, recursive: bool) -> list[RemoteFile]:
+    def list_files(self, *, source: str, recursive: bool) -> list[RemoteFile]:
         flags = ("--recursive",) if recursive else ()
         output = self._run("lsjson", "--files-only", "--hash", *flags, "--", source)
         try:
@@ -106,7 +58,7 @@ class Rclone:
             raise KeeperError("rclone returned invalid listing JSON.") from exc
         if not isinstance(items, list):
             raise KeeperError("rclone returned an invalid file listing.")
-        files = [_parse_file(item) for item in items]
+        files = [self._parse_file(item) for item in items]
         seen: set[Path] = set()
         for entry in files:
             if entry.path in seen:
@@ -119,7 +71,7 @@ class Rclone:
             files = [entry for entry in files if entry.path.parts[0].casefold() != HOLD_FOLDER]
         return files
 
-    def download_batch(self, source: str, entries: Sequence[RemoteFile], target: Path) -> None:
+    def download_batch(self, *, source: str, entries: Sequence[RemoteFile], target: Path) -> None:
         self._run(
             "copy",
             "--files-from-raw",
@@ -137,10 +89,10 @@ class Rclone:
             source,
             str(target),
             inherit_output=True,
-            input_text=_manifest([entry.path for entry in entries]),
+            input_text=self._manifest([entry.path for entry in entries]),
         )
 
-    def delete_files(self, source: str, paths: Sequence[Path]) -> None:
+    def delete_files(self, *, source: str, paths: Sequence[Path]) -> None:
         if not paths:
             return
         folder = source.partition(":")[2].strip("/")
@@ -156,12 +108,58 @@ class Rclone:
             "1",
             "--",
             source,
-            input_text=_manifest(paths),
+            input_text=self._manifest(paths),
         )
 
-    def hashsum(self, kind: str, path: Path) -> str:
+    def hashsum(self, *, kind: str, path: Path) -> str:
         output = self._run("hashsum", kind, "--", str(path))
         digest = output.split(maxsplit=1)[0] if output.strip() else ""
         if not re.fullmatch(rf"[0-9a-fA-F]{{{_HASH_LENGTHS[kind]}}}", digest):
             raise KeeperError(f"rclone returned an invalid {kind} checksum for {path}.")
         return digest.lower()
+
+    @staticmethod
+    def _manifest(paths: Sequence[Path]) -> str:
+        return "".join(f"{path.as_posix()}\n" for path in paths)
+
+    @staticmethod
+    def _parse_file(item: object) -> RemoteFile:
+        if not isinstance(item, dict):
+            raise KeeperError("rclone returned an invalid file listing.")
+        name = item.get("Path")
+        if not isinstance(name, str) or any(
+            part in {"", ".", ".."}
+            or "\\" in part
+            or ":" in part
+            or any(ord(char) < 32 for char in part)
+            for part in name.split("/")
+        ):
+            raise KeeperError(f"rclone returned an unsafe file path: {name!r}")
+        size = item.get("Size")
+        if type(size) is not int or size < -1:
+            raise KeeperError(f"rclone returned an invalid size for {name!r}.")
+
+        timestamp = item.get("ModTime")
+        try:
+            modified = datetime.fromisoformat(timestamp) if timestamp else None
+        except (ValueError, TypeError) as exc:
+            raise KeeperError(
+                f"rclone returned an invalid modification date for {name!r}."
+            ) from exc
+        if modified is not None and modified.year == 1:
+            modified = None  # rclone uses Go's zero time for unavailable dates.
+
+        hashes = item.get("Hashes") or {}
+        if not isinstance(hashes, dict):
+            raise KeeperError(f"rclone returned invalid hashes for {name!r}.")
+        for kind, length in _HASH_LENGTHS.items():
+            digest = hashes.get(kind)
+            if (
+                digest
+                and isinstance(digest, str)
+                and re.fullmatch(rf"[0-9a-fA-F]{{{length}}}", digest)
+            ):
+                return RemoteFile(
+                    path=Path(name), size=size, modified=modified, checksum=(kind, digest.lower())
+                )
+        return RemoteFile(path=Path(name), size=size, modified=modified, checksum=None)

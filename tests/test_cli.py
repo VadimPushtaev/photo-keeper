@@ -1,10 +1,12 @@
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper import cli
+from photo_keeper import command_line
 from photo_keeper.cli import main
+from photo_keeper.command_line import CommandLine
 from photo_keeper.errors import KeeperError
 
 
@@ -20,9 +22,29 @@ def config_path(tmp_path: Path) -> Path:
     return path
 
 
-def test_check_config(config_path, capsys):
+def test_main__check_config(config_path, capsys):
     assert main(["--config", str(config_path), "check-config"]) == 0
     assert "Configuration valid: 2 chain(s)." in capsys.readouterr().out
+
+
+class TestCommandLine:
+    def test_init(self):
+        args = CommandLine().parser.parse_args(["run", "phone", "--dry-run"])
+        assert vars(args) == {
+            "command": "run",
+            "chain": "phone",
+            "dry_run": True,
+            "config": Path("config.toml"),
+        }
+
+    def test_run__invalid_config(self, tmp_path, caplog):
+        missing = tmp_path / "missing.toml"
+        assert CommandLine().run(["--config", str(missing), "check-config"]) == 2
+        assert str(missing) in caplog.text
+
+    def test__execute__list_chains(self, config_path, capsys):
+        assert CommandLine._execute(Namespace(command="list-chains", config=config_path)) == 0
+        assert capsys.readouterr().out == "first\tenabled\nsecond\tdisabled\n"
 
 
 def test_list_chains(config_path, capsys):
@@ -33,7 +55,7 @@ def test_list_chains(config_path, capsys):
 @pytest.mark.parametrize("name", ["second", "missing"])
 def test_unknown_and_disabled_chains_do_not_create_a_cloud_client(config_path, monkeypatch, name):
     rclone = Mock()
-    monkeypatch.setattr(cli, "Rclone", rclone)
+    monkeypatch.setattr(command_line, "Rclone", rclone)
     assert main(["--config", str(config_path), "run", name]) == 2
     rclone.assert_not_called()
 
@@ -52,32 +74,32 @@ def test_bad_config_returns_error(tmp_path, caplog):
     ],
 )
 def test_runtime_failures_return_exit_codes(config_path, monkeypatch, caplog, error, code):
-    monkeypatch.setattr(cli, "run_chain", Mock(side_effect=error))
+    monkeypatch.setattr(command_line.ChainRunner, "run", Mock(side_effect=error))
     assert main(["--config", str(config_path), "run", "first"]) == code
     assert "Traceback" not in caplog.text
 
 
 def test_login_uses_default_rclone_config_if_photo_keeper_config_is_missing(monkeypatch, tmp_path):
     rclone = Mock()
-    monkeypatch.setattr(cli, "Rclone", rclone)
+    monkeypatch.setattr(command_line, "Rclone", rclone)
     assert main(["--config", str(tmp_path / "absent.toml"), "login"]) == 0
-    rclone.assert_called_once_with(None)
+    rclone.assert_called_once_with(config_file=None)
     rclone.return_value.configure.assert_called_once_with()
 
 
 def test_login_uses_custom_rclone_config(monkeypatch, tmp_path):
     rclone = Mock()
-    monkeypatch.setattr(cli, "Rclone", rclone)
+    monkeypatch.setattr(command_line, "Rclone", rclone)
     config = tmp_path / "config.toml"
     config.write_text('[rclone]\nconfig_file = "secrets/rclone.conf"')
     assert main(["--config", str(config), "login"]) == 0
-    rclone.assert_called_once_with(tmp_path / "secrets/rclone.conf")
+    rclone.assert_called_once_with(config_file=tmp_path / "secrets/rclone.conf")
     rclone.return_value.configure.assert_called_once_with()
 
 
 def test_cli_dry_run_copy_and_rerun(config_path, remote, monkeypatch, capsys):
     remote.add()
-    monkeypatch.setattr(cli, "Rclone", Mock(return_value=remote))
+    monkeypatch.setattr(command_line, "Rclone", Mock(return_value=remote))
     args = ["--config", str(config_path), "run", "first"]
     assert main([*args, "--dry-run"]) == 0
     assert "planned=1" in capsys.readouterr().out
@@ -93,6 +115,6 @@ def test_cli_dry_run_copy_and_rerun(config_path, remote, monkeypatch, capsys):
 
 def test_cli_reports_failed_file_count(config_path, remote, monkeypatch, capsys):
     remote.add(size=1)
-    monkeypatch.setattr(cli, "Rclone", Mock(return_value=remote))
+    monkeypatch.setattr(command_line, "Rclone", Mock(return_value=remote))
     assert main(["--config", str(config_path), "run", "first"]) == 1
     assert "failed=1" in capsys.readouterr().out

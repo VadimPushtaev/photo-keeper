@@ -2,10 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper.config import ConfigError, load_config
+from photo_keeper.config.config_error import ConfigError
+from photo_keeper.config.config_loader import ConfigLoader
 
 
-def test_load_multiple_chains(tmp_path: Path) -> None:
+def test_load__multiple_chains(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
         '[[chains]]\nname = "first"\nenabled = true\nsource = "dropbox:Camera Uploads"\n'
@@ -13,7 +14,7 @@ def test_load_multiple_chains(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    config = load_config(path)
+    config = ConfigLoader.load(path)
 
     assert [(chain.name, chain.enabled) for chain in config.chains] == [
         ("first", True),
@@ -43,19 +44,19 @@ def test_reject_invalid_config(tmp_path: Path, content: str, message: str) -> No
     path.write_text(content, encoding="utf-8")
 
     with pytest.raises(ConfigError, match=message):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 def test_empty_inventory(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text("chains = []\n", encoding="utf-8")
 
-    assert load_config(path).chains == ()
+    assert ConfigLoader.load(path).chains == ()
 
 
 def test_missing_file(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="Cannot load"):
-        load_config(tmp_path / "missing.toml")
+        ConfigLoader.load(tmp_path / "missing.toml")
 
 
 def test_invalid_encoding(tmp_path: Path) -> None:
@@ -63,7 +64,7 @@ def test_invalid_encoding(tmp_path: Path) -> None:
     path.write_bytes(b"\xff")
 
     with pytest.raises(ConfigError, match="Cannot load"):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 @pytest.mark.parametrize(
@@ -100,7 +101,7 @@ def test_copy_settings_are_validated(tmp_path: Path, field: str, message: str) -
     base = "[[chains]]\n" + ("" if field.startswith("name =") else 'name = "test"\n')
     path.write_text(base + field, encoding="utf-8")
     with pytest.raises(ConfigError, match=message):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 @pytest.mark.parametrize("settings", ["", 'source = "dropbox:"', 'destination = "/photos"'])
@@ -108,7 +109,7 @@ def test_enabled_chain_requires_source_and_destination(tmp_path: Path, settings:
     path = tmp_path / "config.toml"
     path.write_text('[[chains]]\nname = "test"\nenabled = true\n' + settings)
     with pytest.raises(ConfigError, match="require source and destination"):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 def test_root_source_and_unicode_destination(tmp_path: Path) -> None:
@@ -119,7 +120,7 @@ def test_root_source_and_unicode_destination(tmp_path: Path) -> None:
         'recursive = false\ndate_source = "modified"',
         encoding="utf-8",
     )
-    chain = load_config(path).chains[0]
+    chain = ConfigLoader.load(path).chains[0]
     assert chain.source == "dropbox:"
     assert chain.destination == Path("/photos/Фото")
     assert chain.subdirectory == "Камера/__raw__"
@@ -133,19 +134,19 @@ def test_rclone_config_path_is_relative_to_config_not_cwd(tmp_path: Path, monkey
     path = folder / "settings.toml"
     path.write_text('[rclone]\nconfig_file = "private/token.json"')
     monkeypatch.chdir(tmp_path)
-    assert load_config(path).rclone_config == folder / "private/token.json"
+    assert ConfigLoader.load(path).rclone_config == folder / "private/token.json"
 
 
 def test_default_rclone_config_path(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text("")
-    assert load_config(path).rclone_config is None
+    assert ConfigLoader.load(path).rclone_config is None
 
 
 def test_absolute_rclone_config_path(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text('[rclone]\nconfig_file = "/private/token.json"')
-    assert load_config(path).rclone_config == Path("/private/token.json")
+    assert ConfigLoader.load(path).rclone_config == Path("/private/token.json")
 
 
 @pytest.mark.parametrize(
@@ -161,11 +162,11 @@ def test_invalid_rclone_settings(tmp_path: Path, content: str) -> None:
     path = tmp_path / "config.toml"
     path.write_text(content)
     with pytest.raises(ConfigError):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 def test_committed_example_is_valid_and_disabled() -> None:
-    config = load_config(Path(__file__).parents[1] / "config.example.toml")
+    config = ConfigLoader.load(Path(__file__).parents[1] / "config.example.toml")
     assert config.chains
     assert all(not chain.enabled for chain in config.chains)
 
@@ -174,7 +175,7 @@ def test_old_dropbox_settings_have_migration_message(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text("[dropbox]\n")
     with pytest.raises(ConfigError, match=r"Replace \[dropbox\]"):
-        load_config(path)
+        ConfigLoader.load(path)
 
 
 @pytest.mark.parametrize(
@@ -193,7 +194,7 @@ def test_month_and_cleanup_settings_validation(tmp_path, source, settings, match
     config = tmp_path / "config.toml"
     config.write_text(f'[[chains]]\nname = "phone"\nsource = "{source}"\n{settings}')
     with pytest.raises(ConfigError, match=match):
-        load_config(config)
+        ConfigLoader.load(config)
 
 
 def test_each_step_needs_explicit_deletion_permission(tmp_path):
@@ -202,7 +203,7 @@ def test_each_step_needs_explicit_deletion_permission(tmp_path):
         '[[chains]]\nname = "phone"\nsource = "cloud:folder"\nsort_by_month = true\n'
         "[chains.delete]\nraw = true\narchive = true\n"
     )
-    (chain,) = load_config(config).chains
+    (chain,) = ConfigLoader.load(config).chains
     assert chain.sort_by_month
     assert not chain.delete.source
     assert chain.delete.raw and chain.delete.archive
