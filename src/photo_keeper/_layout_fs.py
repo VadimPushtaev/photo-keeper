@@ -43,7 +43,8 @@ def _directory_entries(*, path: str, pattern: str) -> str:
                 rows.append((entry.name, error))
     except OSError as exc:
         # scandir on a descriptor can omit the directory name from its error.
-        if exc.errno is not None and not isinstance(exc.filename, str):
+        filename: object = exc.filename
+        if exc.errno is not None and not isinstance(filename, str):
             raise OSError(exc.errno, exc.strerror, path) from exc
         raise
     finally:

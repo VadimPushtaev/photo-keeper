@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.command_args import CommandArgs
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_loader import ConfigLoader
 from photo_keeper.errors import KeeperError
@@ -37,7 +38,7 @@ class CommandLine:
         )
 
     def run(self, argv: Sequence[str] | None = None) -> int:
-        args = self.parser.parse_args(argv)
+        args = self.parser.parse_args(argv, namespace=CommandArgs())
 
         logging.basicConfig(
             level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -55,7 +56,7 @@ class CommandLine:
             return 130
 
     @staticmethod
-    def _execute(args: argparse.Namespace) -> int:
+    def _execute(args: CommandArgs) -> int:
         if args.command == "login":
             config_file = (
                 ConfigLoader.load(args.config).rclone_config if args.config.exists() else None
@@ -70,8 +71,8 @@ class CommandLine:
             return 0
 
         if args.command == "list-chains":
-            for chain in config.chains:
-                print(f"{chain.name}\t{'enabled' if chain.enabled else 'disabled'}")
+            for configured in config.chains:
+                print(f"{configured.name}\t{'enabled' if configured.enabled else 'disabled'}")
             return 0
 
         chain = next((chain for chain in config.chains if chain.name == args.chain), None)

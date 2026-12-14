@@ -4,11 +4,13 @@ from typing import Literal
 
 from photo_keeper.layout import Layout
 
+type AccessMode = Literal["read", "publish", "delete"]
+
 
 @dataclass(frozen=True, kw_only=True)
 class PathAccess:
     path: Path  # An absolute local path or a relative rclone remote and folder.
-    mode: Literal["read", "publish", "delete"]
+    mode: AccessMode
 
     def conflicts(self, other: "PathAccess") -> bool:
         if self.mode == other.mode and self.mode != "delete":

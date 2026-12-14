@@ -4,7 +4,7 @@ from pathlib import Path, PurePosixPath
 from photo_keeper.config.app_config import AppConfig
 from photo_keeper.config.chain_config import ChainConfig
 from photo_keeper.config.config_error import ConfigError
-from photo_keeper.config.config_values import ConfigValues
+from photo_keeper.config.config_values import ConfigValues, TomlValue
 from photo_keeper.config.deletion_config import DeletionConfig
 from photo_keeper.config.step_parser import StepParser
 
@@ -15,19 +15,19 @@ class ConfigLoader:
         """Read and validate a chain inventory; reject typos and duplicate names."""
         try:
             with path.open("rb") as file:
-                data = tomllib.load(file)
+                data: dict[str, TomlValue] = tomllib.load(file)
         except (OSError, ValueError) as exc:
             raise ConfigError(f"Cannot load {path}: {exc}") from exc
 
         if "dropbox" in data:
             raise ConfigError("Replace [dropbox] with rclone configuration. See the README.")
-        if unknown := data.keys() - {"chains", "rclone"}:
+        if unknown := set(data) - {"chains", "rclone"}:
             raise ConfigError(f"Unknown configuration keys: {', '.join(sorted(unknown))}")
 
         rclone = data.get("rclone", {})
         if not isinstance(rclone, dict):
             raise ConfigError("'rclone' must be a table.")
-        if unknown := rclone.keys() - {"config_file"}:
+        if unknown := set(rclone) - {"config_file"}:
             raise ConfigError(f"Unknown rclone keys: {', '.join(sorted(unknown))}")
         rclone_config = None
         if "config_file" in rclone:
@@ -47,7 +47,7 @@ class ConfigLoader:
             label = f"Chain #{index}"
             if not isinstance(raw_chain, dict):
                 raise ConfigError(f"{label} must be a table.")
-            if unknown := raw_chain.keys() - {
+            if unknown := set(raw_chain) - {
                 "name",
                 "enabled",
                 "source",
@@ -70,7 +70,7 @@ class ConfigLoader:
                 raise ConfigError(f"{label} 'enabled' must be a boolean.")
 
             if "steps" in raw_chain:
-                if raw_chain.keys() - {"name", "enabled", "steps"}:
+                if set(raw_chain) - {"name", "enabled", "steps"}:
                     raise ConfigError(f"{label} cannot mix explicit steps with legacy settings.")
                 chains.append(
                     ChainConfig(
@@ -82,14 +82,18 @@ class ConfigLoader:
                 names.add(name)
                 continue
 
-            source = raw_chain.get("source")
-            if source is not None:
-                source = ConfigValues.remote_source(value=source, label=f"{label} source")
+            source_value = raw_chain.get("source")
+            source = (
+                None
+                if source_value is None
+                else ConfigValues.remote_source(value=source_value, label=f"{label} source")
+            )
 
-            destination = raw_chain.get("destination")
-            if destination is not None:
+            destination_value = raw_chain.get("destination")
+            destination = None
+            if destination_value is not None:
                 destination = Path(
-                    ConfigValues.text(value=destination, label=f"{label} destination")
+                    ConfigValues.text(value=destination_value, label=f"{label} destination")
                 ).expanduser()
                 if not destination.is_absolute():
                     raise ConfigError(f"{label} destination must be an absolute local path.")
@@ -103,7 +107,7 @@ class ConfigLoader:
             if not isinstance(recursive, bool):
                 raise ConfigError(f"{label} recursive must be a boolean.")
             date_source = raw_chain.get("date_source", "capture")
-            if date_source not in ("capture", "modified"):
+            if not isinstance(date_source, str) or date_source not in ("capture", "modified"):
                 raise ConfigError(f"{label} date_source must be 'capture' or 'modified'.")
             sort_by_month = raw_chain.get("sort_by_month", False)
             if not isinstance(sort_by_month, bool):
@@ -136,12 +140,14 @@ class ConfigLoader:
         return AppConfig(chains=tuple(chains), rclone_config=rclone_config)
 
     @staticmethod
-    def _deletion_settings(*, value: object, label: str) -> DeletionConfig:
+    def _deletion_settings(*, value: TomlValue, label: str) -> DeletionConfig:
         if not isinstance(value, dict):
             raise ConfigError(f"{label} delete must be a table.")
+        flags: dict[str, bool] = {}
         for step, enabled in value.items():
             if step not in {"source", "raw", "archive"} or not isinstance(enabled, bool):
                 raise ConfigError(
                     f"{label} delete.{step} must be a boolean for source, raw, or archive."
                 )
-        return DeletionConfig(**value)
+            flags[step] = enabled
+        return DeletionConfig(**flags)

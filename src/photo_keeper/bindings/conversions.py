@@ -16,10 +16,12 @@ def decimal(value: int) -> str:
     return str(index(value))
 
 
-def folder_path(name) -> Path:
+def folder_path(name: object) -> Path:
     return path(library.path_bytes(name))
 
 
-def layout_args(path: Path, base: Path | None = None):
+def layout_args(
+    path: Path, base: Path | None = None
+) -> tuple[list[tuple[bytes, bytes]], list[bytes] | None]:
     components = [(encode(p), encode(p.casefold())) for p in path.parts]
     return components, None if base is None else [encode(p) for p in base.parts]

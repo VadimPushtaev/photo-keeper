@@ -1,8 +1,11 @@
 import re
+from datetime import date, time
 from pathlib import PurePosixPath
 
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.remote.rclone import HOLD_FOLDER
+
+type TomlValue = str | int | float | date | time | list[TomlValue] | dict[str, TomlValue]
 
 
 class ConfigValues:
