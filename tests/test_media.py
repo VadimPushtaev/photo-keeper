@@ -1,10 +1,12 @@
 import json
 import subprocess
+from datetime import date
 from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper.errors import KeeperError
+from photo_keeper.media.media_info import MediaInfo
 from photo_keeper.media.media_reader import MediaReader
 
 
@@ -25,12 +27,21 @@ from photo_keeper.media.media_reader import MediaReader
         ({}, None),
     ],
 )
-def test_capture_year_prioritizes_valid_photo_and_video_tags(tmp_path, monkeypatch, tags, year):
+def test_capture_year__prioritizes_valid_photo_and_video_tags(tmp_path, monkeypatch, tags, year):
     process = Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps([tags])))
     monkeypatch.setattr(subprocess, "run", process)
     path = tmp_path / "Файл with spaces.mov"
     assert MediaReader.capture_year(path) == year
     assert process.call_args.args[0][-1] == str(path)
+
+
+def test_read__extracts_capture_date_and_camera(tmp_path, monkeypatch):
+    tags = {"Make": "Nikon", "DateTimeOriginal": "2024:02:29 23:40:00"}
+    process = Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps([tags])))
+    monkeypatch.setattr(subprocess, "run", process)
+    assert MediaReader.read(tmp_path / "image.jpg") == MediaInfo(
+        capture_date=date(2024, 2, 29), has_camera=True
+    )
 
 
 @pytest.mark.parametrize(

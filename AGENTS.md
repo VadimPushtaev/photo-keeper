@@ -10,7 +10,9 @@
 
 ## Python method tests
 
-Every method must have at least one focused pytest test that calls it and asserts its behavior. This includes private methods, constructors, properties, static methods, and class methods. Exercise constructors by creating an instance and properties by reading or setting them. Keep integration and system tests alongside these method tests.
+Give every method and standalone function a focused pytest test that calls it and asserts its behavior. This includes private methods, properties, static methods, and class methods. Exercise properties by reading or setting them. Keep integration and system tests alongside these tests.
+
+A constructor that only stores arguments or sets simple defaults may skip a dedicated test. When `__init__` does meaningful work, such as building an index or configuring a parser, exercise it by creating an instance and checking the resulting behavior. Name that test `test_init`.
 
 Name the test by appending the exact method name to `test_`. For a specific case, append `__` and a short description of the behavior.
 

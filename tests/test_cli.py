@@ -1,3 +1,4 @@
+from argparse import Namespace
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -5,6 +6,7 @@ import pytest
 
 from photo_keeper import command_line
 from photo_keeper.cli import main
+from photo_keeper.command_line import CommandLine
 from photo_keeper.errors import KeeperError
 
 
@@ -20,9 +22,29 @@ def config_path(tmp_path: Path) -> Path:
     return path
 
 
-def test_check_config(config_path, capsys):
+def test_main__check_config(config_path, capsys):
     assert main(["--config", str(config_path), "check-config"]) == 0
     assert "Configuration valid: 2 chain(s)." in capsys.readouterr().out
+
+
+class TestCommandLine:
+    def test_init(self):
+        args = CommandLine().parser.parse_args(["run", "phone", "--dry-run"])
+        assert vars(args) == {
+            "command": "run",
+            "chain": "phone",
+            "dry_run": True,
+            "config": Path("config.toml"),
+        }
+
+    def test_run__invalid_config(self, tmp_path, caplog):
+        missing = tmp_path / "missing.toml"
+        assert CommandLine().run(["--config", str(missing), "check-config"]) == 2
+        assert str(missing) in caplog.text
+
+    def test__execute__list_chains(self, config_path, capsys):
+        assert CommandLine._execute(Namespace(command="list-chains", config=config_path)) == 0
+        assert capsys.readouterr().out == "first\tenabled\nsecond\tdisabled\n"
 
 
 def test_list_chains(config_path, capsys):
