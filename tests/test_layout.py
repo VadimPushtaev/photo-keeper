@@ -93,7 +93,7 @@ def test_folder_search_validates_root_at_call_time(tmp_path):
         Layout(link / "{year}").folders()
 
 
-def test_folder_list_is_a_snapshot(tmp_path):
+def test_folders__returns_a_snapshot(tmp_path):
     layout = Layout(tmp_path / "{year}")
     (tmp_path / "2024").mkdir()
     first = layout.folders()

@@ -196,7 +196,7 @@ def test_dry_run_only_plans_actions_whose_prerequisites_currently_exist(remote, 
 
 
 @pytest.mark.parametrize("reason", ["same name", "same bytes", "unknown checksum", "unknown size"])
-def test_raw_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly, reason):
+def test_run__local_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly, reason):
     raw = raw_file(monthly, data=b"media")
     copy_step, organize_step = monthly.resolved_steps()
     processor = LocalStepProcessor(step=organize_step)
