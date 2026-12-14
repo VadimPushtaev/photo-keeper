@@ -508,10 +508,10 @@ def test_dry_run_scans_each_relevant_folder_once(remote, chain, monkeypatch):
         scanned.append(os.fstat(path) if isinstance(path, int) else os.stat(path))
         return real_scandir(path)
 
-    real_stat = backup._existing_size
+    real_stat = backup.LocalStorage.size
     check_size = Mock(side_effect=real_stat)
     monkeypatch.setattr(backup.os, "scandir", scan)
-    monkeypatch.setattr(backup, "_existing_size", check_size)
+    monkeypatch.setattr(backup.LocalStorage, "size", staticmethod(check_size))
     result = run_chain(remote, chain, dry_run=True)
     assert (result.unchanged, result.planned) == (1, 2)
     assert len(scanned) == 2

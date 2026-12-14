@@ -15,14 +15,9 @@ from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
 from photo_keeper.media import read_media_info
 from photo_keeper.rclone import Rclone, RemoteFile
-from photo_keeper.storage import (
-    _choose_target,
-    _digest,
-    _existing_size,
-    _link_verified,
-    _local_digest,
-    safe_path,
-)
+from photo_keeper.storage.file_publisher import FilePublisher
+from photo_keeper.storage.local_storage import LocalStorage
+from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
 
 logger = logging.getLogger(__name__)
 _VIDEO_EXTENSIONS = frozenset(
@@ -64,7 +59,7 @@ class LocalFile:
 def local_files(layouts: Sequence[Layout], *, recursive: bool) -> Iterator[LocalFile]:
     locations = {folder.path: (layout, folder) for layout in layouts for folder in layout.folders()}
     for layout, base in locations.values():
-        safe_path(layout.root, base.path)
+        LocalStorage.check_path(root=layout.root, path=base.path)
         for folder, directories, filenames in base.path.walk(on_error=_ignore_missing):
             # A route such as {month}/video belongs to the route, not also to {month}.
             directories[:] = [name for name in directories if folder / name not in locations]
@@ -83,28 +78,24 @@ def _ignore_missing(exc: OSError) -> None:
         raise exc
 
 
-def _matches(root: Path, path: Path, size: int, digest: str) -> bool:
-    safe_path(root, path)
-    return _existing_size(path) == size and _local_digest(path, "sha256") == digest
-
-
 class LocalStepProcessor:
     """Copy or organize local files according to one configured step."""
 
     def __init__(self, *, step: StepConfig) -> None:
         self.step = step
+        self.storage = LocalStorage()
 
     def run(self, *, sources: Sequence[Layout], dry_run: bool) -> SortResult:
         result = SortResult(copies=[])
         for item in local_files(sources, recursive=self.step.recursive):
             try:
                 raw = item.path
-                safe_path(item.layout.root, raw)
+                LocalStorage.check_path(root=item.layout.root, path=raw)
                 info = raw.stat()
                 output, preferred = self._destination(item, info.st_mtime)
-                digest = _local_digest(raw, "sha256")
-                target, unchanged = _choose_target(
-                    output.root, preferred, info.st_size, ("sha256", digest)
+                digest = self.storage.digest(path=raw, kind="sha256")
+                target, unchanged = FilePublisher(root=output.root, storage=self.storage).choose(
+                    target=preferred, size=info.st_size, checksum=("sha256", digest)
                 )
                 if dry_run and not unchanged:
                     result.planned += 1
@@ -159,10 +150,9 @@ class LocalStepProcessor:
         month = item.folder.month if item.folder.month is not None else stamp.month
         return output, output.render(year, month) / item.relative
 
-    @staticmethod
-    def _copy_original(copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
+    def _copy_original(self, copy: SortedCopy, mtime_ns: int) -> tuple[Path, bool]:
         copy.archive.parent.mkdir(parents=True, exist_ok=True)
-        safe_path(copy.archive_root, copy.archive)
+        LocalStorage.check_path(root=copy.archive_root, path=copy.archive)
         with tempfile.NamedTemporaryFile(
             prefix=".photo-keeper-", dir=copy.archive.parent
         ) as staged:
@@ -170,16 +160,17 @@ class LocalStepProcessor:
             with copy.raw.open("rb") as source:
                 shutil.copyfileobj(source, staged, length=1024 * 1024)
             staged.flush()
-            if not _matches(copy.archive_root, tmp, copy.size, copy.digest):
+            if not self.storage.matches(
+                root=copy.archive_root, path=tmp, size=copy.size, digest=copy.digest
+            ):
                 raise KeeperError("Local input changed or the output failed verification.")
             os.utime(tmp, ns=(mtime_ns, mtime_ns))
             os.fsync(staged.fileno())
-            return _link_verified(
-                copy.archive_root,
-                copy.archive,
-                tmp,
-                copy.size,
-                ("sha256", copy.digest),
+            return FilePublisher(root=copy.archive_root, storage=self.storage).publish(
+                preferred=copy.archive,
+                staged=tmp,
+                size=copy.size,
+                checksum=("sha256", copy.digest),
             )
 
 
@@ -187,12 +178,12 @@ def local_snapshot(
     client: Rclone, layouts: Sequence[Layout], *, recursive: bool
 ) -> Iterator[RemoteFile]:
     for item in local_files(layouts, recursive=recursive):
-        safe_path(item.layout.root, item.path)
+        LocalStorage.check_path(root=item.layout.root, path=item.path)
         yield RemoteFile(
             item.relative,
             item.path.stat().st_size,
             None,
-            ("sha256", _digest(client, item.path, "sha256")),
+            ("sha256", LocalStorage().digest(path=item.path, kind="sha256")),
         )
 
 
@@ -217,7 +208,7 @@ class UpstreamFiles:
                 return True
             kind, expected = entry.checksum
             if kind not in hashes:
-                hashes[kind] = _digest(client, path, kind)
+                hashes[kind] = RemoteChecksumStorage(client=client).digest(path=path, kind=kind)
             if hashes[kind] == expected:
                 return True
         return False
@@ -232,17 +223,22 @@ def clean_raw(
 ) -> tuple[int, int, int]:
     """Remove raw originals only when upstream is absent and the monthly copy matches."""
     earlier = UpstreamFiles(upstream)
+    storage = LocalStorage()
     removed = planned = failures = 0
     for copy in copies:
         try:
-            safe_path(copy.raw_root, copy.raw)
+            LocalStorage.check_path(root=copy.raw_root, path=copy.raw)
             if earlier.contains(
                 client, copy.raw, copy.relative, copy.size, ("sha256", copy.digest)
             ):
                 continue
             if not (
-                _matches(copy.raw_root, copy.raw, copy.size, copy.digest)
-                and _matches(copy.archive_root, copy.archive, copy.size, copy.digest)
+                storage.matches(
+                    root=copy.raw_root, path=copy.raw, size=copy.size, digest=copy.digest
+                )
+                and storage.matches(
+                    root=copy.archive_root, path=copy.archive, size=copy.size, digest=copy.digest
+                )
             ):
                 raise KeeperError("Local input and output files no longer match.")
             if dry_run:

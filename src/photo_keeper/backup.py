@@ -8,7 +8,6 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC
-from functools import partial
 from itertools import batched
 from pathlib import Path
 
@@ -25,14 +24,9 @@ from photo_keeper.organize import (
     local_snapshot,
 )
 from photo_keeper.rclone import Rclone, RemoteFile
-from photo_keeper.storage import (
-    _alternate,
-    _choose_target,
-    _digest,
-    _existing_size,
-    _link_verified,
-    safe_path,
-)
+from photo_keeper.storage.file_publisher import FilePublisher
+from photo_keeper.storage.local_storage import LocalStorage
+from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 16
@@ -113,7 +107,7 @@ class ArchiveLookup:
         parent = path.parent
         if parent not in self._names:
             try:
-                safe_path(self.root, parent)
+                LocalStorage.check_path(root=self.root, path=parent)
                 with os.scandir(parent) as entries:
                     names = {entry.name.casefold() for entry in entries}
             except (KeeperError, FileNotFoundError, NotADirectoryError):
@@ -126,28 +120,30 @@ class ArchiveLookup:
 def _find_existing(
     client: Rclone, root: Path, step: StepConfig, entry: RemoteFile, archive: ArchiveLookup
 ) -> Path | None:
+    storage = RemoteChecksumStorage(client=client)
+    publisher = FilePublisher(root=root, storage=storage)
     if entry.checksum is None or entry.size < 0:
         return None
     if step.date_source == "modified" or not step.destination.fields:
         target = _target(step, entry, root)
-        target, unchanged = _choose_target(
-            root, target, entry.size, entry.checksum, digest_file=partial(_digest, client)
+        target, unchanged = publisher.choose(
+            target=target, size=entry.size, checksum=entry.checksum
         )
         return target if unchanged else None
 
     kind, digest = entry.checksum
     for folder in archive.folders:
         target = folder.path / entry.path
-        for candidate in (target, _alternate(target, digest)):
+        for candidate in (target, publisher.alternate(target=target, digest=digest)):
             if not archive.contains(candidate):
                 continue
             # Unrelated years can have an unrelated directory or symlink at this name.
             try:
-                safe_path(root, candidate)
-                size = _existing_size(candidate)
+                LocalStorage.check_path(root=root, path=candidate)
+                size = LocalStorage.size(candidate)
             except (KeeperError, NotADirectoryError):
                 continue
-            if size == entry.size and _digest(client, candidate, kind) == digest:
+            if size == entry.size and storage.digest(path=candidate, kind=kind) == digest:
                 if _target(step, entry, candidate) == target:
                     return candidate
     return None
@@ -156,23 +152,24 @@ def _find_existing(
 def _publish_file(
     client: Rclone, root: Path, step: StepConfig, entry: RemoteFile, staged: Path
 ) -> tuple[Path, bool, int]:
-    size = _existing_size(staged)
+    size = LocalStorage.size(staged)
     if size is None:
         raise KeeperError("rclone did not download the listed file.")
     if entry.size >= 0 and size != entry.size:
         raise KeeperError("Download failed size verification.")
-    digest_file = partial(_digest, client)
+    storage = RemoteChecksumStorage(client=client)
+    publisher = FilePublisher(root=root, storage=storage)
     checksum = entry.checksum
     if checksum is None:
-        checksum = ("sha256", digest_file(staged, "sha256"))
-    elif digest_file(staged, checksum[0]) != checksum[1]:
+        checksum = ("sha256", storage.digest(path=staged, kind="sha256"))
+    elif storage.digest(path=staged, kind=checksum[0]) != checksum[1]:
         raise KeeperError("Download failed checksum verification.")
 
     preferred = _target(step, entry, staged)
-    target, unchanged = _choose_target(root, preferred, size, checksum, digest_file=digest_file)
+    target, unchanged = publisher.choose(target=preferred, size=size, checksum=checksum)
     if not unchanged:
         target.parent.mkdir(parents=True, exist_ok=True)
-        safe_path(root, target)
+        LocalStorage.check_path(root=root, path=target)
         if entry.modified is not None:
             modified = entry.modified
             if modified.tzinfo is None:
@@ -180,8 +177,8 @@ def _publish_file(
             os.utime(staged, (modified.timestamp(), modified.timestamp()))
         with staged.open("rb") as file:
             os.fsync(file.fileno())
-        target, unchanged = _link_verified(
-            root, preferred, staged, size, checksum, digest_file=digest_file
+        target, unchanged = publisher.publish(
+            preferred=preferred, staged=staged, size=size, checksum=checksum
         )
     return target, unchanged, size
 
@@ -235,7 +232,7 @@ def _copy_batch(
                         "Cannot verify this file after a failed batch without a remote checksum."
                     )
                 staged = staging / entry.path
-                safe_path(staging, staged)
+                LocalStorage.check_path(root=staging, path=staged)
                 target, unchanged, size = _publish_file(client, root, step, entry, staged)
                 if unchanged:
                     result.unchanged += 1
@@ -434,7 +431,7 @@ def run_chain(client: Rclone, chain: ChainConfig, *, dry_run: bool = False) -> R
     for root in roots:
         if not root.is_dir():
             raise KeeperError(f"Destination root must already exist: {root}")
-        safe_path(Path(root.anchor), root)
+        LocalStorage.check_path(root=Path(root.anchor), path=root)
 
     with ExitStack() as locks:
         if not dry_run:

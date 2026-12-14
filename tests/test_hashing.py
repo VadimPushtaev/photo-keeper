@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper.hashing import BLOCK_SIZE, DropboxHasher, hash_file
+from photo_keeper.storage.dropbox_hasher import BLOCK_SIZE, DropboxHasher
 
 from .conftest import reference_hash
 
@@ -40,9 +40,9 @@ def test_hash_local_file(tmp_path: Path) -> None:
     path = tmp_path / "photo.jpg"
     data = b"abcdef" * 900_000
     path.write_bytes(data)
-    assert hash_file(path) == reference_hash(data)
+    assert DropboxHasher.hash_file(path) == reference_hash(data)
 
 
 def test_missing_file_raises(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
-        hash_file(tmp_path / "missing")
+        DropboxHasher.hash_file(tmp_path / "missing")
