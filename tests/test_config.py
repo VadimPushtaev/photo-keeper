@@ -6,7 +6,7 @@ from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_loader import ConfigLoader
 
 
-def test_load_multiple_chains(tmp_path: Path) -> None:
+def test_load__multiple_chains(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     path.write_text(
         '[[chains]]\nname = "first"\nenabled = true\nsource = "dropbox:Camera Uploads"\n'

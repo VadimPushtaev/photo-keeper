@@ -3,7 +3,6 @@ from pathlib import Path
 import pytest
 
 from photo_keeper.config.chain_config import ChainConfig
-from photo_keeper.locking.run_locks import RunLocks
 from photo_keeper.media.media_reader import MediaReader
 
 from .fake_rclone import FakeRclone
@@ -11,9 +10,7 @@ from .fake_rclone import FakeRclone
 
 @pytest.fixture(autouse=True)
 def isolate_chain_locks(monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        RunLocks, "for_user", classmethod(lambda cls: cls(directory=tmp_path / "locks"))
-    )
+    monkeypatch.setenv("HOME", str(tmp_path))
 
 
 @pytest.fixture

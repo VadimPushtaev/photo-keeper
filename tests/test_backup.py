@@ -409,9 +409,9 @@ def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(re
     assert not remote.list_calls
 
 
-def test_active_legacy_writes_still_require_exclusive_access(remote, chain, tmp_path):
-    directory = tmp_path / "locks"
-    directory.mkdir()
+def test_active_legacy_writes_still_require_exclusive_access(remote, chain):
+    directory = RunLocks.for_user().directory
+    directory.mkdir(parents=True)
     earlier = directory / ".photo-keeper-run-legacy"
     output = chain.resolved_steps()[0].destination.path
     with earlier.open("w", encoding="utf-8") as record:
@@ -453,9 +453,9 @@ def test_shared_remote_folder_conflicts_only_with_cleanup(remote, chain, delete,
             assert ChainRunner(client=remote).run(chain=other).failed == 0
 
 
-def test_abandoned_chain_lock_is_reclaimed(remote, chain, tmp_path):
-    directory = tmp_path / "locks"
-    directory.mkdir()
+def test_abandoned_chain_lock_is_reclaimed(remote, chain):
+    directory = RunLocks.for_user().directory
+    directory.mkdir(parents=True)
     abandoned = directory / ".photo-keeper-run-abandoned"
     abandoned.write_text("incomplete record")
     assert ChainRunner(client=remote).run(chain=chain).failed == 0
@@ -495,7 +495,7 @@ def test_long_unicode_filename_and_collision_are_handled(remote, chain):
     assert len(remote.downloads) == 1
 
 
-def test_downloads_only_pending_files_in_bounded_batches(remote, chain):
+def test_run__downloads_only_pending_files_in_bounded_batches(remote, chain):
     remote.add(path="existing.jpg")
     target = target_path(chain, name="existing.jpg")
     target.parent.mkdir(parents=True)

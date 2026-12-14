@@ -6,6 +6,7 @@ import pytest
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
+from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.file_scanner import LocalFileScanner
 from photo_keeper.local.local_file import LocalFile
 from photo_keeper.local.sorted_copy import SortedCopy
@@ -22,6 +23,19 @@ def test_relative__starts_at_the_matched_folder(tmp_path):
     assert item.relative == Path("trip/mountain.jpg")
 
 
+class TestLocalCleanup:
+    def test_init(self, tmp_path, remote):
+        entries = [remote.add(path="DCIM/PHOTO.JPG")]
+        cleanup = LocalCleanup(client=remote, upstream=entries)
+        entries.clear()
+        assert cleanup.upstream.contains(
+            path=tmp_path / "photo.jpg",
+            relative=Path("dcim/photo.jpg"),
+            size=1,
+            checksum=("sha256", "0" * 64),
+        )
+
+
 class TestLocalFileScanner:
     def test_files__nested_route_owns_its_files(self, tmp_path):
         inbox = Layout(tmp_path)
@@ -32,7 +46,8 @@ class TestLocalFileScanner:
         (tmp_path / "cover.jpg").touch()
         (tmp_path / "link.jpg").symlink_to(tmp_path / "cover.jpg")
         scanner = LocalFileScanner(layouts=(inbox, videos), recursive=True)
-        assert sorted((item.layout.path, item.relative) for item in scanner.files()) == [
+        files = list(scanner.files())
+        assert sorted((item.layout.path, item.relative) for item in files) == [
             (tmp_path, Path("cover.jpg")),
             (videos.path, Path("scene.mov")),
         ]
