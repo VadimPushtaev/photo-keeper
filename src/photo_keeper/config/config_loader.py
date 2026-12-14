@@ -1,5 +1,3 @@
-"""Validated configuration for rclone copy chains."""
-
 import tomllib
 from pathlib import Path, PurePosixPath
 

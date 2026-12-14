@@ -1,5 +1,3 @@
-"""Run local copy and organize steps, and verify their inputs before cleanup."""
-
 import logging
 import os
 import shutil
@@ -9,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from photo_keeper.config import StepConfig
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
 from photo_keeper.local.file_scanner import LocalFileScanner

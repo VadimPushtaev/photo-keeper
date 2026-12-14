@@ -1,5 +1,3 @@
-"""Run local copy and organize steps, and verify their inputs before cleanup."""
-
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path

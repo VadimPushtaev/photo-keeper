@@ -5,7 +5,7 @@ import pytest
 
 from photo_keeper.storage.dropbox_hasher import BLOCK_SIZE, DropboxHasher
 
-from .conftest import reference_hash
+from .reference_hash import reference_hash
 
 
 @pytest.mark.parametrize(

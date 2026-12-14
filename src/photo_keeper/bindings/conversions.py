@@ -1,9 +1,7 @@
-"""Python value types for the Lean folder layout."""
-
 from operator import index
 from pathlib import Path
 
-from photo_keeper.layout.binding import library
+from photo_keeper.bindings.library import library
 
 
 def encode(name: str) -> bytes:

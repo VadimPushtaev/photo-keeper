@@ -1,14 +1,12 @@
-"""Python value types for the Lean folder layout."""
-
 import json
 import os
 from dataclasses import dataclass
 
 from photo_keeper._lean_runtime.exceptions import LeanPyCallbackError
+from photo_keeper.bindings import conversions
+from photo_keeper.bindings.folder import Folder
+from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
-from photo_keeper.layout import conversions
-from photo_keeper.layout.binding import library
-from photo_keeper.layout.folder import Folder
 
 
 @dataclass(frozen=True)

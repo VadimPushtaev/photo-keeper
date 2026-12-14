@@ -4,8 +4,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper.backup import run_chain
-from photo_keeper.config import ConfigError, ConfigLoader
+from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.config_error import ConfigError
+from photo_keeper.config.config_loader import ConfigLoader
 from photo_keeper.layout import Layout
 from photo_keeper.media.media_info import MediaInfo
 from photo_keeper.media.media_reader import MediaReader
@@ -46,7 +47,7 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
         "motion.heic": ("08/motion.heic", True),
     }
     for name in files:
-        remote.add(name, name.encode())
+        remote.add(path=name, data=name.encode())
     old = fixture_file(tmp_path / "2025/Phone/08/screenshot", "screen.PNG", b"previous archive")
     monkeypatch.setattr(MediaReader, "capture_year", lambda _: 2025)
 
@@ -55,13 +56,13 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(tmp_path, r
         return MediaInfo(capture_date=date(2025, 8, 30), has_camera=camera)
 
     monkeypatch.setattr(MediaReader, "read", metadata)
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
     assert (result.copied, result.sorted, result.failed) == (5, 5, 0)
     for name, (where, _) in files.items():
         assert (tmp_path / "2025/Phone" / where).read_bytes() == name.encode()
     assert old.read_bytes() == b"previous archive"
     assert not (tmp_path / "2025/Phone/08/pics").exists()
-    again = run_chain(remote, chain)
+    again = ChainRunner(client=remote).run(chain=chain)
     assert (again.unchanged, again.sort_unchanged, again.sorted) == (5, 5, 0)
     assert len(remote.batches) == 1
 
@@ -80,7 +81,7 @@ def test_three_local_steps_use_checked_output_and_cleanup_in_order(tmp_path, rem
         + COPY
         + 'from = "previous"\nto = "ROOT/final"\ndelete_source = true\n',
     )
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
     assert (result.copied, result.sorted, result.failed) == (2, 1, 0)
     assert result.raw_deleted == (3 if delete_origin else 0)
     assert original.exists() is not delete_origin
@@ -88,14 +89,14 @@ def test_three_local_steps_use_checked_output_and_cleanup_in_order(tmp_path, rem
     assert (tmp_path / "review/video/trip.mov").exists() is not delete_origin
     assert (tmp_path / "final/trip.mov").read_bytes() == b"video"
     assert not remote.list_calls
-    repeat = run_chain(remote, chain)
+    repeat = ChainRunner(client=remote).run(chain=chain)
     assert (repeat.copied, repeat.sorted, repeat.raw_deleted, repeat.failed) == (0, 0, 0, 0)
     assert (tmp_path / "final/trip.mov").read_bytes() == b"video"
 
 
 def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_path, remote):
     original = fixture_file(tmp_path / "inbox", "first-name.heic", b"content")
-    remote.add("other-name.heic", b"content")
+    remote.add(path="other-name.heic", data=b"content")
     chain = configure(
         tmp_path,
         COPY
@@ -103,7 +104,7 @@ def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_pat
         + COPY
         + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/second"\ndelete_source = true\n',
     )
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
     assert (result.copied, result.source_deleted, result.failed) == (2, 0, 0)
     assert original.exists()
     assert remote.entries
@@ -111,8 +112,8 @@ def test_later_remote_step_cannot_delete_while_earlier_local_copy_exists(tmp_pat
 
 def test_request_limit_stays_with_its_step_during_copy_and_cleanup(tmp_path, remote, monkeypatch):
     limited = type(remote)()
-    limited.add("mailru.jpg", b"mailru photo")
-    remote.add("dropbox.jpg", b"dropbox photo")
+    limited.add(path="mailru.jpg", data=b"mailru photo")
+    remote.add(path="dropbox.jpg", data=b"dropbox photo")
     with_request_limit = Mock(return_value=limited)
     monkeypatch.setattr(remote, "with_request_limit", with_request_limit, raising=False)
     chain = configure(
@@ -123,7 +124,7 @@ def test_request_limit_stays_with_its_step_during_copy_and_cleanup(tmp_path, rem
         + 'from = { rclone = "dropbox:inbox" }\nto = "ROOT/dropbox"\ndelete_source = true\n',
     )
 
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
 
     assert (result.copied, result.source_deleted, result.failed) == (2, 2, 0)
     with_request_limit.assert_called_once_with(1)
@@ -154,7 +155,7 @@ def test_request_limit_allows_fractional_rate(tmp_path):
 
 
 def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
-    remote.add("image.heic")
+    remote.add(path="image.heic")
     chain = configure(
         tmp_path,
         COPY + 'from = { rclone = "cloud:inbox" }\nto = "ROOT/{year}/{month}"\n',
@@ -162,9 +163,9 @@ def test_remote_copy_can_use_both_year_and_month(tmp_path, remote, monkeypatch):
     monkeypatch.setattr(
         MediaReader, "read", lambda _: MediaInfo(capture_date=date(2024, 2, 29), has_camera=True)
     )
-    assert run_chain(remote, chain).copied == 1
+    assert ChainRunner(client=remote).run(chain=chain).copied == 1
     assert (tmp_path / "2024/02/image.heic").is_file()
-    assert run_chain(remote, chain, dry_run=True).unchanged == 1
+    assert ChainRunner(client=remote).run(chain=chain, dry_run=True).unchanged == 1
 
 
 @pytest.mark.parametrize("kind", ["organize", "sort"])
@@ -178,10 +179,10 @@ def test_local_organize_preview_preserves_source_when_output_does_not_exist(tmp_
         'delete_source = true\n[chains.steps.routes]\nvideo = "video"\n',
     )
     assert chain.resolved_steps()[0].kind == "organize"
-    result = run_chain(remote, chain, dry_run=True)
+    result = ChainRunner(client=remote).run(chain=chain, dry_run=True)
     assert (result.sort_planned, result.raw_delete_planned, result.failed) == (1, 0, 0)
     assert origin.exists() and not (tmp_path / "output").exists()
-    assert run_chain(remote, chain).raw_deleted == 1
+    assert ChainRunner(client=remote).run(chain=chain).raw_deleted == 1
     assert (tmp_path / "inbox/nested/hidden.mov").is_file()
     assert (tmp_path / "output/video/top.mov").is_file()
 

@@ -1,5 +1,3 @@
-"""Read capture dates from downloaded photos and videos."""
-
 import json
 import subprocess
 from datetime import date

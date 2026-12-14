@@ -1,5 +1,3 @@
-"""List, copy, and delete files through named rclone remotes."""
-
 import json
 import re
 import subprocess

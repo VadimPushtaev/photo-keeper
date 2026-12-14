@@ -1,11 +1,9 @@
-"""Run ordered copy and organize steps and verify their cleanup conditions."""
-
 import logging
 from pathlib import Path
 
 from photo_keeper.chain.run_result import RunResult
 from photo_keeper.chain.upstream_files import UpstreamFiles
-from photo_keeper.config import StepConfig
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.remote.archive import RemoteArchive
 from photo_keeper.remote.rclone import Rclone

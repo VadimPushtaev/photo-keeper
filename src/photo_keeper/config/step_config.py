@@ -1,5 +1,3 @@
-"""Validated configuration for rclone copy chains."""
-
 from dataclasses import dataclass
 
 from photo_keeper.config.modified_window import ModifiedWindow

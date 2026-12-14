@@ -4,15 +4,17 @@ import pickle
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from copy import copy
-from dataclasses import FrozenInstanceError, dataclass, replace
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
-from photo_keeper.layout.binding import library
+
+from .tagged_layout import TaggedLayout
 
 
 def test_native_template_preserves_posix_names_and_integer_precision():
@@ -120,11 +122,6 @@ def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_pat
         layout.path = tmp_path
 
 
-@dataclass(frozen=True)
-class TaggedLayout(Layout):
-    tag: str = "default"
-
-
 def test_copy_and_pickle_preserve_subclass_state(tmp_path):
     original = TaggedLayout(tmp_path / "{year}", tag="keep")
     assert original.root == tmp_path
@@ -230,11 +227,10 @@ def test_folder_walk_reraises_the_original_callback_exception(tmp_path, monkeypa
 
 
 def test_interrupt_while_entering_python_from_lean(tmp_path, monkeypatch):
-    from photo_keeper import _layout_fs
 
     def interrupted(*args):
         raise KeyboardInterrupt("cancelled")
 
-    monkeypatch.setattr(_layout_fs, "query", interrupted)
+    monkeypatch.setattr("photo_keeper._layout_fs.query", interrupted)
     with pytest.raises(KeyboardInterrupt, match="cancelled"):
         Layout(tmp_path / "{year}").folders()

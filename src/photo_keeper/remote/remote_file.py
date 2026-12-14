@@ -1,5 +1,3 @@
-"""List, copy, and delete files through named rclone remotes."""
-
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path

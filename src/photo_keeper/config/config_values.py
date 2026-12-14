@@ -1,5 +1,3 @@
-"""Validated configuration for rclone copy chains."""
-
 import re
 from pathlib import PurePosixPath
 

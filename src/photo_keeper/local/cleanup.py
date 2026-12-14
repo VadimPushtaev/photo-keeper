@@ -1,5 +1,3 @@
-"""Run local copy and organize steps, and verify their inputs before cleanup."""
-
 import logging
 from collections.abc import Sequence
 

@@ -1,14 +1,13 @@
-"""Validated configuration for rclone copy chains."""
-
 from datetime import datetime
 from pathlib import Path
 from sys import float_info
 
+from photo_keeper.bindings.library import FIELDS
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_values import ConfigValues
 from photo_keeper.config.modified_window import ModifiedWindow
 from photo_keeper.config.step_config import StepConfig
-from photo_keeper.layout import FIELDS, Layout
+from photo_keeper.layout import Layout
 
 
 class StepParser:

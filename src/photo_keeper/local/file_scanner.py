@@ -1,5 +1,3 @@
-"""Run local copy and organize steps, and verify their inputs before cleanup."""
-
 from collections.abc import Iterator, Sequence
 
 from photo_keeper.layout import Layout

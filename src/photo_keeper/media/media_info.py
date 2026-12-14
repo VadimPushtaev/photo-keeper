@@ -1,5 +1,3 @@
-"""Read capture dates from downloaded photos and videos."""
-
 from dataclasses import dataclass
 from datetime import date
 

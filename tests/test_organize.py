@@ -7,9 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper import backup
-from photo_keeper.backup import run_chain
-from photo_keeper.config import DeletionConfig
+from photo_keeper.chain.runner import ChainRunner
+from photo_keeper.config.deletion_config import DeletionConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.step_processor import LocalStepProcessor
@@ -59,13 +58,13 @@ def test_sort_classifies_and_preserves_original_bytes_and_mtime(
     monkeypatch.setattr(
         MediaReader, "read", lambda _: MediaInfo(capture_date=date(2025, 8, 31), has_camera=camera)
     )
-    result = run_chain(remote, monthly)
+    result = ChainRunner(client=remote).run(chain=monthly)
     dest = phone(monthly) / "08" / expected
     assert result.sorted == 1
     assert dest.read_bytes() == raw.read_bytes()
     assert dest.stat().st_mtime_ns == raw.stat().st_mtime_ns
     assert dest.stat().st_ino != raw.stat().st_ino
-    repeat = run_chain(remote, monthly)
+    repeat = ChainRunner(client=remote).run(chain=monthly)
     assert (repeat.sorted, repeat.sort_unchanged) == (0, 1)
 
 
@@ -75,7 +74,7 @@ def test_month_falls_back_to_utc_modified_date(remote, monthly, monkeypatch, sou
     metadata = date(2024, 3, 1) if source == "modified" else None
     reader = Mock(return_value=MediaInfo(capture_date=metadata, has_camera=False))
     monkeypatch.setattr(MediaReader, "read", reader)
-    result = run_chain(remote, replace(monthly, date_source=source))
+    result = ChainRunner(client=remote).run(chain=replace(monthly, date_source=source))
     assert result.sorted == 1
     assert (phone(monthly, 2024) / "07/picture.heic").is_file()
     if source == "modified":
@@ -87,7 +86,7 @@ def test_jpeg_camera_flag_is_checked_in_modified_mode(remote, monthly, monkeypat
     monkeypatch.setattr(
         MediaReader, "read", lambda _: MediaInfo(capture_date=date(2019, 1, 1), has_camera=True)
     )
-    run_chain(remote, replace(monthly, date_source="modified"))
+    ChainRunner(client=remote).run(chain=replace(monthly, date_source="modified"))
     assert (phone(monthly) / "07/camera.jpg").is_file()
 
 
@@ -96,11 +95,11 @@ def test_month_conflict_keeps_both_distinct_files(remote, monthly):
     existing = phone(monthly) / "07/picture.heic"
     existing.parent.mkdir()
     existing.write_bytes(b"other")
-    assert run_chain(remote, monthly).sorted == 1
+    assert ChainRunner(client=remote).run(chain=monthly).sorted == 1
     (alternate,) = existing.parent.glob("picture--*.heic")
     assert alternate.read_bytes() == raw.read_bytes()
     assert existing.read_bytes() == b"other"
-    assert run_chain(remote, monthly).sorted == 0
+    assert ChainRunner(client=remote).run(chain=monthly).sorted == 0
 
 
 def test_archive_symlink_is_not_followed(remote, monthly, tmp_path):
@@ -108,7 +107,7 @@ def test_archive_symlink_is_not_followed(remote, monthly, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (phone(monthly) / "07").symlink_to(outside)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(raw=True)))
+    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
     assert result.failed == 1
     assert raw.exists()
     assert list(outside.iterdir()) == []
@@ -121,7 +120,7 @@ def test_raw_symlinks_are_skipped(remote, monthly, tmp_path):
     folder.mkdir()
     (folder / "outside.heic").write_bytes(b"elsewhere")
     (raw.parent / "folder").symlink_to(folder)
-    assert run_chain(remote, monthly).sorted == 1
+    assert ChainRunner(client=remote).run(chain=monthly).sorted == 1
     assert list((phone(monthly) / "07").iterdir()) == [phone(monthly) / "07/picture.heic"]
 
 
@@ -134,7 +133,7 @@ def test_changed_input_does_not_publish_or_delete(remote, monthly, monkeypatch):
         original(src, dest, length)
 
     monkeypatch.setattr(shutil, "copyfileobj", change_before_copy)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(raw=True)))
+    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
     assert result.failed == 1
     assert raw.read_bytes() == b"new raw content"
     assert not list((phone(monthly) / "07").iterdir())
@@ -152,9 +151,9 @@ def test_changed_input_does_not_publish_or_delete(remote, monthly, monkeypatch):
 def test_cleanup_flags_are_independent_and_archive_is_terminal(
     remote, monthly, delete, source_left, raw_left
 ):
-    remote.add("image.heic", b"media")
+    remote.add(path="image.heic", data=b"media")
     monthly = replace(monthly, delete=delete)
-    result = run_chain(remote, monthly)
+    result = ChainRunner(client=remote).run(chain=monthly)
     phone_dir = phone(monthly)
     assert result.failed == 0
     assert (result.copied, result.sorted) == (1, 1)
@@ -165,15 +164,15 @@ def test_cleanup_flags_are_independent_and_archive_is_terminal(
     assert bool(remote.entries) is source_left
     archive = phone_dir / "06/image.heic"
     assert archive.read_bytes() == b"media"
-    again = run_chain(remote, monthly)
+    again = ChainRunner(client=remote).run(chain=monthly)
     assert again.sorted == 0
     assert archive.read_bytes() == b"media"
 
 
 def test_raw_is_terminal_if_month_sort_is_disabled(remote, chain):
-    remote.add("picture.heic", b"photo")
+    remote.add(path="picture.heic", data=b"photo")
     chain = replace(chain, delete=DeletionConfig(source=True, raw=True, archive=True))
-    result = run_chain(remote, chain)
+    result = ChainRunner(client=remote).run(chain=chain)
     assert result.source_deleted == 1
     assert result.raw_deleted == 0
     assert (phone(chain) / "__raw__/picture.heic").read_bytes() == b"photo"
@@ -182,12 +181,12 @@ def test_raw_is_terminal_if_month_sort_is_disabled(remote, chain):
 def test_dry_run_only_plans_actions_whose_prerequisites_currently_exist(remote, monthly):
     original = raw_file(monthly, "image.heic", b"media")
     copy = raw_file(monthly, "source-absent.heic", b"other")
-    run_chain(remote, monthly)
-    remote.add("image.heic", b"media")
+    ChainRunner(client=remote).run(chain=monthly)
+    remote.add(path="image.heic", data=b"media")
     pending = raw_file(monthly, "month-absent.heic", b"new")
-    remote.add("raw-absent.heic", b"download")
+    remote.add(path="raw-absent.heic", data=b"download")
     monthly = replace(monthly, delete=DeletionConfig(source=True, raw=True, archive=True))
-    preview = run_chain(remote, monthly, dry_run=True)
+    preview = ChainRunner(client=remote).run(chain=monthly, dry_run=True)
     assert (preview.planned, preview.sort_planned) == (1, 1)
     assert (preview.source_delete_planned, preview.raw_delete_planned) == (1, 1)
     assert (preview.source_deleted, preview.raw_deleted, preview.sorted) == (0, 0, 0)
@@ -209,7 +208,7 @@ def test_raw_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly
         "unknown size": ("other.heic", b"maybe", {"size": -1}),
     }
     name, content, kwargs = options[reason]
-    entry = remote.add(name, content, **kwargs)
+    entry = remote.add(path=name, data=content, **kwargs)
     assert LocalCleanup(client=remote, upstream=[entry]).run(
         copies=[sorted_copy], dry_run=False
     ) == (
@@ -238,7 +237,7 @@ def test_raw_cleanup_requires_fresh_matching_contents(remote, monthly, side):
 
 @pytest.mark.parametrize("changed", ["local", "remote"])
 def test_cloud_cleanup_checks_fresh_listing_against_output(remote, monthly, monkeypatch, changed):
-    remote.add("photo.heic", b"media")
+    remote.add(path="photo.heic", data=b"media")
     list_files = remote.list_files
     raw = phone(monthly) / "__raw__/photo.heic"
 
@@ -248,11 +247,13 @@ def test_cloud_cleanup_checks_fresh_listing_against_output(remote, monthly, monk
                 raw.write_bytes(b"other")
             else:
                 remote.entries.clear()
-                remote.add("photo.heic", b"newer")
-        return list_files(source, recursive)
+                remote.add(path="photo.heic", data=b"newer")
+        return list_files(source=source, recursive=recursive)
 
     monkeypatch.setattr(remote, "list_files", fresh_list)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True)))
+    result = ChainRunner(client=remote).run(
+        chain=replace(monthly, delete=DeletionConfig(source=True))
+    )
     assert result.failed == 0
     assert result.source_deleted == 0
     assert remote.entries and not remote.removed
@@ -260,21 +261,24 @@ def test_cloud_cleanup_checks_fresh_listing_against_output(remote, monthly, monk
 
 
 def test_cloud_cleanup_does_not_act_on_hashless_source(remote, monthly):
-    remote.add("photo.heic", b"media", checksum=None)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True, raw=True)))
+    remote.add(path="photo.heic", data=b"media", checksum=None)
+    result = ChainRunner(client=remote).run(
+        chain=replace(monthly, delete=DeletionConfig(source=True, raw=True))
+    )
     assert result.failed == 0
     assert result.source_deleted == result.raw_deleted == 0
     assert remote.entries
 
 
 def test_cloud_cleanup_batches_only_checksum_matches(remote, monthly, monkeypatch):
-    monkeypatch.setattr(backup, "BATCH_SIZE", 2)
     for index in range(3):
-        remote.add(f"{index}.heic", f"media {index}".encode())
-    unverified = remote.add("unverified.heic", b"other", checksum=None)
+        remote.add(path=f"{index}.heic", data=f"media {index}".encode())
+    unverified = remote.add(path="unverified.heic", data=b"other", checksum=None)
     delete = Mock(wraps=remote.delete_files)
     monkeypatch.setattr(remote, "delete_files", delete)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True)))
+    result = ChainRunner(client=remote, batch_size=2).run(
+        chain=replace(monthly, delete=DeletionConfig(source=True))
+    )
     assert result.source_deleted == 3
     assert [call.kwargs["paths"] for call in delete.call_args_list] == [
         [Path("0.heic"), Path("1.heic")],
@@ -284,12 +288,13 @@ def test_cloud_cleanup_batches_only_checksum_matches(remote, monthly, monkeypatc
 
 
 def test_cloud_cleanup_failure_stops_further_deletes(remote, monthly, monkeypatch):
-    monkeypatch.setattr(backup, "BATCH_SIZE", 1)
-    remote.add("photo.heic", b"media")
-    remote.add("next.heic", b"other")
+    remote.add(path="photo.heic", data=b"media")
+    remote.add(path="next.heic", data=b"other")
     delete = Mock(side_effect=KeeperError("rclone error"))
     monkeypatch.setattr(remote, "delete_files", delete)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True, raw=True)))
+    result = ChainRunner(client=remote, batch_size=1).run(
+        chain=replace(monthly, delete=DeletionConfig(source=True, raw=True))
+    )
     assert result.failed == 1
     assert result.source_deleted == result.raw_deleted == 0
     delete.assert_called_once_with(source=monthly.source, paths=[Path("photo.heic")])
@@ -304,7 +309,7 @@ def test_cleanup_uses_fresh_listing_before_removing_from_raw(remote, monthly, mo
     )
     listings = Mock(side_effect=[[], [entry]])
     monkeypatch.setattr(remote, "list_files", listings)
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(raw=True)))
+    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
     assert result.sorted == 1
     assert result.raw_deleted == 0
     assert raw.exists()
@@ -317,7 +322,7 @@ def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_ob
     copy_step, organize_step = monthly.resolved_steps()
     processor = LocalStepProcessor(step=organize_step)
     (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
-    other = remote.add("other.heic", b"other", checksum=("md5", "1" * 32))
+    other = remote.add(path="other.heic", data=b"other", checksum=("md5", "1" * 32))
     assert LocalCleanup(client=remote, upstream=[other]).run(
         copies=[sorted_copy], dry_run=False
     ) == (
@@ -329,8 +334,10 @@ def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_ob
 
 def test_cleanup_rechecks_raw_even_when_the_original_copy_phase_fails(remote, monthly, monkeypatch):
     raw_file(monthly)
-    remote.add("different.heic")
+    remote.add(path="different.heic")
     monkeypatch.setattr(remote, "download_batch", Mock(side_effect=KeeperError("download error")))
-    result = run_chain(remote, replace(monthly, delete=DeletionConfig(source=True)))
+    result = ChainRunner(client=remote).run(
+        chain=replace(monthly, delete=DeletionConfig(source=True))
+    )
     assert result.failed == 1
     assert not remote.removed

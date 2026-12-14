@@ -2,7 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from photo_keeper.config import ConfigError, ConfigLoader
+from photo_keeper.config.config_error import ConfigError
+from photo_keeper.config.config_loader import ConfigLoader
 
 
 def test_load_multiple_chains(tmp_path: Path) -> None:

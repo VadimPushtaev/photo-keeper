@@ -1,5 +1,3 @@
-"""Validated configuration for rclone copy chains."""
-
 from dataclasses import dataclass
 from pathlib import Path
 

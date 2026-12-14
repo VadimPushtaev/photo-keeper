@@ -1,5 +1,3 @@
-"""Run ordered copy and organize steps and verify their cleanup conditions."""
-
 import os
 from pathlib import Path
 

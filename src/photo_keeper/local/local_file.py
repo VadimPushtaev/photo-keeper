@@ -1,5 +1,3 @@
-"""Run local copy and organize steps, and verify their inputs before cleanup."""
-
 from dataclasses import dataclass
 from pathlib import Path
 
