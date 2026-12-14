@@ -1,3 +1,5 @@
+import os
+import shutil
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -5,13 +7,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper import backup, organize
+from photo_keeper import backup
 from photo_keeper.backup import run_chain
 from photo_keeper.config import DeletionConfig
 from photo_keeper.errors import KeeperError
+from photo_keeper.local.cleanup import LocalCleanup
+from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.media.media_info import MediaInfo
 from photo_keeper.media.media_reader import MediaReader
-from photo_keeper.organize import LocalStepProcessor, clean_raw
 from photo_keeper.remote.remote_file import RemoteFile
 
 
@@ -31,7 +34,7 @@ def raw_file(chain, name="picture.heic", data=b"original photo", *, year=2025):
     path = phone(chain, year) / "__raw__" / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    organize.os.utime(path, (1752170400, 1752170400))  # July 2025 in UTC.
+    os.utime(path, (1752170400, 1752170400))  # July 2025 in UTC.
     return path
 
 
@@ -124,13 +127,13 @@ def test_raw_symlinks_are_skipped(remote, monthly, tmp_path):
 
 def test_changed_input_does_not_publish_or_delete(remote, monthly, monkeypatch):
     raw = raw_file(monthly)
-    original = organize.shutil.copyfileobj
+    original = shutil.copyfileobj
 
     def change_before_copy(src, dest, length):
         raw.write_bytes(b"new raw content")
         original(src, dest, length)
 
-    monkeypatch.setattr(organize.shutil, "copyfileobj", change_before_copy)
+    monkeypatch.setattr(shutil, "copyfileobj", change_before_copy)
     result = run_chain(remote, replace(monthly, delete=DeletionConfig(raw=True)))
     assert result.failed == 1
     assert raw.read_bytes() == b"new raw content"
@@ -207,7 +210,9 @@ def test_raw_cleanup_retains_uncertain_or_present_upstream_files(remote, monthly
     }
     name, content, kwargs = options[reason]
     entry = remote.add(name, content, **kwargs)
-    assert clean_raw(remote, [sorted_copy], [entry], dry_run=False) == (
+    assert LocalCleanup(client=remote, upstream=[entry]).run(
+        copies=[sorted_copy], dry_run=False
+    ) == (
         0,
         0,
         0,
@@ -222,7 +227,11 @@ def test_raw_cleanup_requires_fresh_matching_contents(remote, monthly, side):
     processor = LocalStepProcessor(step=organize_step)
     (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     getattr(sorted_copy, side).write_bytes(b"edited")
-    assert clean_raw(remote, [sorted_copy], [], dry_run=False) == (0, 0, 1)
+    assert LocalCleanup(client=remote, upstream=[]).run(copies=[sorted_copy], dry_run=False) == (
+        0,
+        0,
+        1,
+    )
     assert sorted_copy.raw.exists()
     assert sorted_copy.archive.exists()
 
@@ -309,7 +318,9 @@ def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_ob
     processor = LocalStepProcessor(step=organize_step)
     (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     other = remote.add("other.heic", b"other", checksum=("md5", "1" * 32))
-    assert clean_raw(remote, [sorted_copy], [other], dry_run=False) == (
+    assert LocalCleanup(client=remote, upstream=[other]).run(
+        copies=[sorted_copy], dry_run=False
+    ) == (
         1,
         0,
         0,

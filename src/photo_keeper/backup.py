@@ -11,18 +11,16 @@ from datetime import UTC
 from itertools import batched
 from pathlib import Path
 
+from photo_keeper.chain.upstream_files import UpstreamFiles
 from photo_keeper.config import ChainConfig, StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
+from photo_keeper.local.cleanup import LocalCleanup
+from photo_keeper.local.file_scanner import LocalFileScanner
+from photo_keeper.local.sorted_copy import SortedCopy
+from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.locking import chain_lock
 from photo_keeper.media.media_reader import MediaReader
-from photo_keeper.organize import (
-    LocalStepProcessor,
-    SortedCopy,
-    UpstreamFiles,
-    clean_raw,
-    local_snapshot,
-)
 from photo_keeper.remote.rclone import Rclone
 from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.file_publisher import FilePublisher
@@ -293,7 +291,7 @@ def _clean_source(
     upstream: list[RemoteFile],
 ) -> None:
     archive = ArchiveLookup(step.destination)
-    earlier = UpstreamFiles(upstream)
+    earlier = UpstreamFiles(entries=upstream, storage=RemoteChecksumStorage(client=client))
     candidates: list[Path] = []
     for entry in _within_window(step, entries):
         try:
@@ -301,7 +299,9 @@ def _clean_source(
             if raw is None:
                 continue
             assert entry.checksum is not None  # A verified match requires a remote checksum.
-            if earlier.contains(client, raw, entry.path, entry.size, entry.checksum):
+            if earlier.contains(
+                path=raw, relative=entry.path, size=entry.size, checksum=entry.checksum
+            ):
                 continue
             if dry_run:
                 result.source_delete_planned += 1
@@ -379,7 +379,7 @@ class ExecutedStep:
             if dry_run and self.remote_files is not None:
                 return self.remote_files
             return self.client.list_files(source=self.source, recursive=self.step.recursive)
-        return list(local_snapshot(self.client, self.source, recursive=self.step.recursive))
+        return list(LocalFileScanner(layouts=self.source, recursive=self.step.recursive).snapshot())
 
 
 def _clean_steps(runs: list[ExecutedStep], result: RunResult, *, dry_run: bool) -> None:
@@ -403,12 +403,8 @@ def _clean_steps(runs: list[ExecutedStep], result: RunResult, *, dry_run: bool) 
                     upstream=upstream,
                 )
             elif run.local_copies:
-                deleted, planned, failed = clean_raw(
-                    run.client,
-                    run.local_copies,
-                    upstream,
-                    dry_run=dry_run,
-                )
+                cleanup = LocalCleanup(client=run.client, upstream=upstream)
+                deleted, planned, failed = cleanup.run(copies=run.local_copies, dry_run=dry_run)
                 result.raw_deleted += deleted
                 result.raw_delete_planned += planned
                 result.failed += failed
