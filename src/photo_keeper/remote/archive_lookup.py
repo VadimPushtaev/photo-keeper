@@ -9,7 +9,7 @@ from photo_keeper.storage.local_storage import LocalStorage
 class ArchiveLookup:
     """Cache each relevant archive directory's names for the planning pass."""
 
-    def __init__(self, layout: Layout):
+    def __init__(self, layout: Layout) -> None:
         self.root = layout.root
         self.folders = layout.folders()
         self._names: dict[Path, set[str]] = {}

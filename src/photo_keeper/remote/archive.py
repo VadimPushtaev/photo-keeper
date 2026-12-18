@@ -61,9 +61,12 @@ class RemoteArchive:
                     size = LocalStorage.size(candidate)
                 except (KeeperError, NotADirectoryError):
                     continue
-                if size == entry.size and self.storage.digest(path=candidate, kind=kind) == digest:
-                    if self.target(entry=entry, path=candidate) == target:
-                        return candidate
+                if (
+                    size == entry.size
+                    and self.storage.digest(path=candidate, kind=kind) == digest
+                    and self.target(entry=entry, path=candidate) == target
+                ):
+                    return candidate
         return None
 
     def publish(self, *, entry: RemoteFile, staged: Path) -> tuple[Path, bool, int]:

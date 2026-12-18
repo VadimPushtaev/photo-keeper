@@ -22,7 +22,7 @@ def remote() -> FakeRclone:
 def chain(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ChainConfig:
     root = tmp_path / "photos"
     root.mkdir()
-    monkeypatch.setattr(MediaReader, "capture_year", lambda path: None)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda _path: None)
     return ChainConfig(
         name="test-copy",
         enabled=True,

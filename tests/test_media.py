@@ -12,7 +12,7 @@ from photo_keeper.media.media_reader import MediaReader
 
 
 @pytest.mark.parametrize(
-    "tags,year",
+    ("tags", "year"),
     [
         ({"DateTimeOriginal": "2016:02:29 16:00:00", "CreateDate": "2025:01:01 12:01:00"}, 2016),
         (
@@ -50,7 +50,7 @@ def test_read__extracts_capture_date_and_camera(
 
 
 @pytest.mark.parametrize(
-    "output,code", [("", 1), ("[]", 0), ("{}", 0), ('{"x":true}', 0), ("[1]", 0), ("[{}]", 2)]
+    ("output", "code"), [("", 1), ("[]", 0), ("{}", 0), ('{"x":true}', 0), ("[1]", 0), ("[{}]", 2)]
 )
 def test_unexpected_exiftool_responses_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, code: int

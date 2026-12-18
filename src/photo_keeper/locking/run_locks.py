@@ -5,14 +5,17 @@ import tempfile
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Literal, TextIO
+from typing import TYPE_CHECKING, Literal, TextIO
 
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
-from photo_keeper.json_value import JsonValue
 from photo_keeper.layout import Layout
 from photo_keeper.locking.path_access import AccessMode, PathAccess
 
+if TYPE_CHECKING:
+    from photo_keeper.json_value import JsonValue
+
+_PAIR_LENGTH = 2  # Both the lock record and each access entry are serialized pairs.
 _RECORD_PREFIX = ".photo-keeper-run-"
 
 
@@ -110,14 +113,18 @@ class RunLocks:
             record: JsonValue = json.load(lock)
         except ValueError as exc:
             raise KeeperError("Invalid active lock record.") from exc
-        if not isinstance(record, list) or len(record) != 2:
+        if not isinstance(record, list) or len(record) != _PAIR_LENGTH:
             raise KeeperError("Invalid active lock record.")
         name, entries = record
         if not isinstance(name, str) or not isinstance(entries, list):
             raise KeeperError("Invalid active lock record.")
         accesses = []
         for entry in entries:
-            if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str):
+            if (
+                not isinstance(entry, list)
+                or len(entry) != _PAIR_LENGTH
+                or not isinstance(entry[0], str)
+            ):
                 raise KeeperError("Invalid path in active lock record.")
             mode: AccessMode
             match entry[1]:

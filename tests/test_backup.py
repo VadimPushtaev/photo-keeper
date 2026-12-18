@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import json
@@ -63,7 +64,8 @@ def test_capture_year_takes_priority_and_rerun_reads_local_metadata(
 def test_modified_mode_does_not_read_capture_metadata(
     remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    remote.add(modified=datetime(2025, 1, 1))
+    # Exercise a listing with a naive remote timestamp.
+    remote.add(modified=datetime(2025, 1, 1, tzinfo=None))  # noqa: DTZ001
     capture = Mock(side_effect=AssertionError("unexpected metadata read"))
     monkeypatch.setattr(MediaReader, "capture_year", capture)
     chain = replace(chain, date_source="modified", recursive=False)
@@ -92,7 +94,7 @@ def test_capture_date_can_be_used_without_modification_date(
     remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     remote.add(modified=None)
-    monkeypatch.setattr(MediaReader, "capture_year", lambda path: 2024)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda _path: 2024)
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
     assert target_path(chain, 2024).is_file()
 
@@ -161,7 +163,7 @@ def test_rechecks_local_file_after_metadata_places_it_in_another_year(
     original = target_path(chain)
     original.parent.mkdir(parents=True)
     original.write_bytes(b"photo contents")
-    monkeypatch.setattr(MediaReader, "capture_year", lambda path: 2023)
+    monkeypatch.setattr(MediaReader, "capture_year", lambda _path: 2023)
     assert ChainRunner(client=remote).run(chain=chain).copied == 1
     assert target_path(chain, 2023).exists()
     assert original.exists()
@@ -246,7 +248,7 @@ def test_interruption_cleans_up_and_releases_lock(remote: FakeRclone, chain: Cha
 
 @pytest.mark.parametrize("same_content", [True, False])
 def test_remote_publish_verifies_a_concurrently_created_file(
-    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
+    *, remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
 ) -> None:
     data = b"photo contents"
     competing = data if same_content else b"other contents"
@@ -360,7 +362,7 @@ def test_disjoint_chains_can_copy_at_the_same_time(
     mailru_remote.add(path="mailru.jpg")
     original_list = remote.list_files
 
-    def list_while_mailru_runs(source: str, recursive: bool) -> list[RemoteFile]:
+    def list_while_mailru_runs(*, source: str, recursive: bool) -> list[RemoteFile]:
         assert ChainRunner(client=mailru_remote).run(chain=mailru).copied == 1
         return original_list(source=source, recursive=recursive)
 
@@ -373,7 +375,7 @@ def test_disjoint_chains_can_copy_at_the_same_time(
 
 @pytest.mark.parametrize("same_content", [True, False])
 def test_chains_can_organize_the_same_filename_concurrently(
-    remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
+    *, remote: FakeRclone, chain: ChainConfig, monkeypatch: pytest.MonkeyPatch, same_content: bool
 ) -> None:
     dropbox = replace(
         chain,
@@ -435,7 +437,7 @@ def test_same_chain_is_rejected_and_dry_run_is_allowed(
 
 @pytest.mark.parametrize("extra_slash", [False, True])
 def test_deleting_a_folder_inside_an_active_output_is_rejected(
-    remote: FakeRclone, chain: ChainConfig, extra_slash: bool
+    *, remote: FakeRclone, chain: ChainConfig, extra_slash: bool
 ) -> None:
     nested = archive_root(chain) / "2025" / chain.subdirectory
     nested.mkdir(parents=True)
@@ -453,9 +455,11 @@ def test_deleting_a_folder_inside_an_active_output_is_rejected(
             ),
         ),
     )
-    with RunLocks.for_user().chain(name=chain.name, steps=chain.resolved_steps()):
-        with pytest.raises(KeeperError, match="using an overlapping path"):
-            ChainRunner(client=remote).run(chain=other)
+    with (
+        RunLocks.for_user().chain(name=chain.name, steps=chain.resolved_steps()),
+        pytest.raises(KeeperError, match="using an overlapping path"),
+    ):
+        ChainRunner(client=remote).run(chain=other)
     assert not remote.list_calls
 
 
@@ -464,9 +468,11 @@ def test_previous_output_cannot_be_published_to_during_another_chains_cleanup(
 ) -> None:
     cleaning = replace(chain, sort_by_month=True, delete=DeletionConfig(raw=True))
     writer = replace(chain, name="writer", source="other:inbox")
-    with RunLocks.for_user().chain(name=cleaning.name, steps=cleaning.resolved_steps()):
-        with pytest.raises(KeeperError, match="using an overlapping path"):
-            ChainRunner(client=remote).run(chain=writer)
+    with (
+        RunLocks.for_user().chain(name=cleaning.name, steps=cleaning.resolved_steps()),
+        pytest.raises(KeeperError, match="using an overlapping path"),
+    ):
+        ChainRunner(client=remote).run(chain=writer)
     assert not remote.list_calls
 
 
@@ -499,15 +505,17 @@ def test_local_input_cannot_be_read_while_another_chain_writes_it(
             ),
         ),
     )
-    with RunLocks.for_user().chain(name=chain.name, steps=chain.resolved_steps()):
-        with pytest.raises(KeeperError, match="using an overlapping path"):
-            ChainRunner(client=remote).run(chain=other)
+    with (
+        RunLocks.for_user().chain(name=chain.name, steps=chain.resolved_steps()),
+        pytest.raises(KeeperError, match="using an overlapping path"),
+    ):
+        ChainRunner(client=remote).run(chain=other)
     assert not output.exists()
 
 
-@pytest.mark.parametrize("delete,conflicts", [(True, True), (False, False)])
+@pytest.mark.parametrize(("delete", "conflicts"), [(True, True), (False, False)])
 def test_shared_remote_folder_conflicts_only_with_cleanup(
-    remote: FakeRclone, chain: ChainConfig, delete: bool, conflicts: bool
+    *, remote: FakeRclone, chain: ChainConfig, delete: bool, conflicts: bool
 ) -> None:
     other = replace(chain, name="second", subdirectory="second", source="cloud:/Camera Uploads/sub")
     first = replace(chain, delete=DeletionConfig(source=delete))
@@ -535,7 +543,7 @@ def test_lock_symlink_is_not_followed(
     outside = tmp_path / "file"
     outside.write_text("unchanged")
     (archive_root(chain) / ".photo-keeper.lock").symlink_to(outside)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.ELOOP):
         ChainRunner(client=remote).run(chain=chain)
     assert outside.read_text() == "unchanged"
 
@@ -595,7 +603,7 @@ def test_dry_run_scans_each_relevant_folder_once(
 
     def scan(path: Path | str | int) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
         # Layout opens its directory without following symlinks and passes its descriptor.
-        scanned.append(os.fstat(path) if isinstance(path, int) else os.stat(path))
+        scanned.append(os.fstat(path) if isinstance(path, int) else Path(path).stat())
         return real_scandir(path)
 
     real_stat = LocalStorage.size

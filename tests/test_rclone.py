@@ -33,7 +33,7 @@ def file_entry(**changes: JsonValue) -> dict[str, JsonValue]:
 
 
 @pytest.mark.parametrize("recursive", [False, True])
-def test_list_files__uses_named_remote(process: Mock, tmp_path: Path, recursive: bool) -> None:
+def test_list_files__uses_named_remote(*, process: Mock, tmp_path: Path, recursive: bool) -> None:
     config = tmp_path / "config with spaces"
     mock_listing(process, file_entry())
     files = Rclone(config_file=config).list_files(
@@ -85,7 +85,7 @@ def test_with_request_limit__scopes_every_command(process: Mock, tmp_path: Path)
 
 
 @pytest.mark.parametrize(
-    "hashes,expected",
+    ("hashes", "expected"),
     [
         ({"md5": "a" * 32}, ("md5", "a" * 32)),
         ({"sha1": "a" * 40}, ("sha1", "a" * 40)),
@@ -138,7 +138,7 @@ def test_unsafe_listed_paths_are_rejected(process: Mock, name: str | None) -> No
 
 
 @pytest.mark.parametrize(
-    "entry,message",
+    ("entry", "message"),
     [
         (None, "invalid file listing"),
         (file_entry(Size=True), "invalid size"),
@@ -156,7 +156,7 @@ def test_malformed_listing_fails_with_context(process: Mock, entry: object, mess
 
 
 @pytest.mark.parametrize(
-    "output,message", [("plain text", "invalid listing JSON"), ("{}", "invalid file listing")]
+    ("output", "message"), [("plain text", "invalid listing JSON"), ("{}", "invalid file listing")]
 )
 def test_invalid_listing_response_is_reported(process: Mock, output: str, message: str) -> None:
     process.return_value.stdout = output
@@ -219,7 +219,7 @@ def test_missing_rclone_has_clear_error(process: Mock) -> None:
 
 
 @pytest.mark.parametrize(
-    "stderr,expected", [(None, "exit 1"), ("remote missing\n", "remote missing")]
+    ("stderr", "expected"), [(None, "exit 1"), ("remote missing\n", "remote missing")]
 )
 def test_subprocess_errors_are_reported(process: Mock, stderr: str | None, expected: str) -> None:
     process.side_effect = subprocess.CalledProcessError(1, [], stderr=stderr)
@@ -294,7 +294,7 @@ def test_delete_rejects_unscoped_or_recovery_folder(process: Mock, source: str) 
 
 def test__manifest__preserves_order_and_literal_filenames() -> None:
     paths = [Path("trip/# photo [1].jpg"), Path("ночь.mov")]
-    assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"
+    assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"  # noqa: RUF001
 
 
 def test__parse_file__prefers_strongest_valid_hash() -> None:

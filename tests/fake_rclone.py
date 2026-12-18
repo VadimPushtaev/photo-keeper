@@ -89,6 +89,9 @@ class FakeRclone(Rclone):
             data = path.read_bytes()
             if len(data) <= 20:
                 return data.ljust(20, b"\0").hex()
-            return hashlib.sha1(b"mrCloud" + data + str(len(data)).encode()).hexdigest()
-        assert kind == "quickxor" and path.is_file()
+            return hashlib.sha1(
+                b"mrCloud" + data + str(len(data)).encode(), usedforsecurity=False
+            ).hexdigest()
+        assert kind == "quickxor"
+        assert path.is_file()
         return "1" * 40

@@ -32,11 +32,12 @@ class RemoteCleanup:
         candidates: list[Path] = []
         eligible = self.step.window.select(entries) if self.step.window else entries
         for entry in eligible:
+            if entry.checksum is None:
+                continue
             try:
                 raw = archive.find_existing(entry)
                 if raw is None:
                     continue
-                assert entry.checksum is not None  # A verified match requires a remote checksum.
                 if earlier.contains(
                     path=raw, relative=entry.path, size=entry.size, checksum=entry.checksum
                 ):

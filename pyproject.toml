@@ -65,7 +65,26 @@ line-length = 100
 extend-exclude = ["vendor", "src/photo_keeper/_lean_runtime"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["ALL"]
+ignore = [
+    "COM812",  # Ruff format owns trailing commas.
+    "D203", "D213",  # Use D211 and D212 for docstring layout.
+    "CPY001", "D1",  # Use license banners and docstrings where they add project-specific information.
+    "EM101", "EM102", "TRY003",  # Keep error messages at the raise site.
+    "TRY301",  # Validation can raise inside the handler that translates the error.
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Test concrete values and private methods directly, as specified in AGENTS.md.
+"tests/**" = ["S101", "SLF001", "PLR2004"]
+"tests/test_layout.py" = ["RUF001", "S301"]  # Unicode lookalikes and local pickle fixtures.
+# The CLI writes to stdout and logs concise errors for expected failures.
+"src/photo_keeper/command_line.py" = ["T201", "TRY400"]
+"src/photo_keeper/{local,remote}/{cleanup,step_processor}.py" = ["TRY400"]  # Per-file errors.
+"scripts/deploy.py" = ["INP001", "T201", "S603", "S607"]  # Standalone installer runs git and pip.
+"build.py" = ["S603", "S607"]  # Lake, Lean and the compiler are selected by the build environment.
+"wheel_backend.py" = ["S603"]  # Invoke auditwheel with the active Python executable.
+"tests/test_integration.py" = ["S603", "S607"]  # Exercise the installed tools with local fixtures.
 
 [build-system]
 requires = ["poetry-core>=2.0,<3.0", "pycparser>=3.0,<4"]

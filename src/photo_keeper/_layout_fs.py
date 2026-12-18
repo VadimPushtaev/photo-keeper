@@ -56,6 +56,6 @@ def query(encoded_path: bytes, pattern: str) -> str | BaseException:
     try:
         path = encoded_path.decode("utf-8", "surrogatepass")
         return _directory_entries(path=path, pattern=pattern) if pattern else _file_kind(path)
-    except BaseException as error:
+    except BaseException as error:  # noqa: BLE001
         # lean.py translates Python exceptions into strings. Return the object to re-raise it.
         return error

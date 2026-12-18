@@ -73,7 +73,7 @@ def test_remote_then_local_routes_pics_and_screenshots_at_year_level(
 
 @pytest.mark.parametrize("delete_origin", [True, False])
 def test_three_local_steps_use_checked_output_and_cleanup_in_order(
-    tmp_path: Path, remote: FakeRclone, delete_origin: bool
+    *, tmp_path: Path, remote: FakeRclone, delete_origin: bool
 ) -> None:
     original = fixture_file(tmp_path / "inbox", "trip.mov", b"video")
     chain = configure(
@@ -195,14 +195,15 @@ def test_local_organize_preview_preserves_source_when_output_does_not_exist(
     assert chain.resolved_steps()[0].kind == "organize"
     result = ChainRunner(client=remote).run(chain=chain, dry_run=True)
     assert (result.sort_planned, result.raw_delete_planned, result.failed) == (1, 0, 0)
-    assert origin.exists() and not (tmp_path / "output").exists()
+    assert origin.exists()
+    assert not (tmp_path / "output").exists()
     assert ChainRunner(client=remote).run(chain=chain).raw_deleted == 1
     assert (tmp_path / "inbox/nested/hidden.mov").is_file()
     assert (tmp_path / "output/video/top.mov").is_file()
 
 
 @pytest.mark.parametrize(
-    "settings,match",
+    ("settings", "match"),
     [
         ("steps = []", "nonempty array"),
         ("steps = [1]", "must be a table"),

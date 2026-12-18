@@ -33,7 +33,7 @@ def configure(
 
 
 @pytest.mark.parametrize(
-    "bounds,reason",
+    ("bounds", "reason"),
     [
         ("modified_from = 2025-05-01T00:00:00Z", "requires"),
         (BOUNDS + ", extra = true", "requires"),
@@ -50,7 +50,7 @@ def test_window_requires_ordered_offset_datetimes(tmp_path: Path, bounds: str, r
 
 
 def test_window_rejects_local_sources(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="requires a copy step with from.rclone"):
+    with pytest.raises(ConfigError, match=r"requires a copy step with from\.rclone"):
         configure(tmp_path, source=f'from = {{ local = "{tmp_path}/input" }}')
 
 
@@ -72,17 +72,20 @@ def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(
         preview = ChainRunner(client=remote).run(chain=chain, dry_run=True)
     assert preview.planned == 3
     assert "3 eligible, 2 outside, 1 without a modification time" in caplog.text
-    assert not remote.downloads and not (tmp_path / "2025").exists()
+    assert not remote.downloads
+    assert not (tmp_path / "2025").exists()
 
     run = ChainRunner(client=remote).run(chain=chain)
-    assert run.copied == 3 and not run.failed
+    assert run.copied == 3
+    assert not run.failed
     assert {path for _, path in remote.downloads} == {
         Path("start.jpg"),
         Path("naive-start.jpg"),
         Path("sub/end-minus-one.jpg"),
     }
     repeat = ChainRunner(client=remote).run(chain=chain)
-    assert repeat.unchanged == 3 and repeat.copied == 0
+    assert repeat.unchanged == 3
+    assert repeat.copied == 0
     assert len(remote.downloads) == 3
 
 
@@ -126,7 +129,8 @@ def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(
         delete_source=True,
     )
     result = ChainRunner(client=remote).run(chain=replace(chain, steps=(*chain.steps, sort)))
-    assert result.sorted == 1 and result.raw_deleted == 0
+    assert result.sorted == 1
+    assert result.raw_deleted == 0
     assert raw.read_bytes() == content
     assert (tmp_path / "archive/excluded.jpg").read_bytes() == content
 
@@ -140,7 +144,8 @@ def test_mailru_hash_mismatch_prevents_publication(tmp_path: Path, remote: FakeR
         modified=datetime.fromisoformat("2025-06-01T00:00:00+03:00"),
     )
     result = ChainRunner(client=remote).run(chain=chain)
-    assert result.failed == 1 and result.copied == 0
+    assert result.failed == 1
+    assert result.copied == 0
     assert not (tmp_path / "2025/raw/bad.jpg").exists()
 
 
@@ -152,6 +157,8 @@ def test_installed_rclone_computes_mailru_hashes(tmp_path: Path) -> None:
         expected = (
             content.ljust(20, b"\0").hex()
             if len(content) <= 20
-            else hashlib.sha1(b"mrCloud" + content + str(len(content)).encode()).hexdigest()
+            else hashlib.sha1(
+                b"mrCloud" + content + str(len(content)).encode(), usedforsecurity=False
+            ).hexdigest()
         )
         assert Rclone(config_file=Path("/dev/null")).hashsum(kind="mailru", path=path) == expected

@@ -6,14 +6,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from poetry.core.masonry import api as poetry
-from poetry.core.masonry.api import build_editable as build_editable
-from poetry.core.masonry.api import build_sdist as build_sdist
-from poetry.core.masonry.api import (
-    prepare_metadata_for_build_editable as prepare_metadata_for_build_editable,
-)
+from poetry.core.masonry.api import build_editable, build_sdist, prepare_metadata_for_build_editable
+
+__all__ = [
+    "build_editable",
+    "build_sdist",
+    "build_wheel",
+    "get_requires_for_build_wheel",
+    "prepare_metadata_for_build_editable",
+]
 
 
 def get_requires_for_build_wheel(config_settings: dict[str, object] | None = None) -> list[str]:
+    del config_settings  # The PEP 517 hook takes this keyword even for fixed requirements.
     return ["auditwheel>=6.8,<7", "patchelf>=0.17"]
 
 

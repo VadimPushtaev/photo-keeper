@@ -5,6 +5,8 @@ from pathlib import Path
 from photo_keeper.errors import KeeperError
 from photo_keeper.storage.local_storage import LocalStorage
 
+_MAX_FILENAME_BYTES = 255
+
 
 class FilePublisher:
     def __init__(self, *, root: Path, storage: LocalStorage) -> None:
@@ -14,12 +16,14 @@ class FilePublisher:
     @staticmethod
     def alternate(*, target: Path, digest: str) -> Path:
         name = f"{target.stem}--{digest}{target.suffix}"
-        if len(name.encode()) > 255:
+        if len(name.encode()) > _MAX_FILENAME_BYTES:
             # Preserve a normal extension and distinguish long names sharing a prefix.
             suffix = target.suffix.encode()[:32].decode(errors="ignore")
             name_hash = hashlib.sha256(target.name.encode()).hexdigest()[:12]
             ending = f"--{name_hash}--{digest}{suffix}"
-            stem = target.stem.encode()[: 255 - len(ending.encode())].decode(errors="ignore")
+            stem = target.stem.encode()[: _MAX_FILENAME_BYTES - len(ending.encode())].decode(
+                errors="ignore"
+            )
             name = stem + ending
         return target.with_name(name)
 

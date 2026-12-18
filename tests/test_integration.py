@@ -71,7 +71,8 @@ def test_real_local_rclone_remote_and_capture_year(
     copied = capfd.readouterr()
     assert "copied=2" in copied.out
     assert "sorted=2, sort_unchanged=0" in copied.out
-    assert "100%" in copied.err and "ETA" in copied.err
+    assert "100%" in copied.err
+    assert "ETA" in copied.err
     local_photo = archive / "2021/Камера/__raw__/Поездка/Снимок.png"
     assert local_photo.read_bytes() == remote_photo.read_bytes()
     assert local_photo.stat().st_mtime == timestamp

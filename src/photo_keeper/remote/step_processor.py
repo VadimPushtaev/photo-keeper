@@ -12,6 +12,7 @@ from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.local_storage import LocalStorage
 
 logger = logging.getLogger(__name__)
+_BINARY_UNIT = 1024
 
 
 class RemoteStepProcessor:
@@ -135,11 +136,11 @@ class RemoteStepProcessor:
     def _format_size(size: int) -> str:
         if size < 0:
             return "unknown size"
-        if size < 1024:
+        if size < _BINARY_UNIT:
             return f"{size} B"
-        scaled = size / 1024
+        scaled = size / _BINARY_UNIT
         for unit in ("KiB", "MiB", "GiB", "TiB", "PiB"):
-            if scaled < 1024:
+            if scaled < _BINARY_UNIT:
                 return f"{scaled:.1f} {unit}"
-            scaled /= 1024
+            scaled /= _BINARY_UNIT
         return f"{scaled:.1f} EiB"

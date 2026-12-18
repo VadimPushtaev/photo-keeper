@@ -181,7 +181,7 @@ def test_old_dropbox_settings_have_migration_message(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "source,settings,match",
+    ("source", "settings", "match"),
     [
         ("cloud:folder", 'sort_by_month = "yes"', "sort_by_month must be a boolean"),
         ("cloud:folder", 'sort_by_month = true\nsubdirectory = "other"', "ends? in|to end in"),
@@ -210,4 +210,5 @@ def test_each_step_needs_explicit_deletion_permission(tmp_path: Path) -> None:
     (chain,) = ConfigLoader.load(config).chains
     assert chain.sort_by_month
     assert not chain.delete.source
-    assert chain.delete.raw and chain.delete.archive
+    assert chain.delete.raw
+    assert chain.delete.archive

@@ -133,7 +133,7 @@ class TestRemoteStepProcessor:
         assert "Largest listed file is large.mov (2.0 KiB)" in caplog.text
 
     @pytest.mark.parametrize(
-        "size,expected",
+        ("size", "expected"),
         [(-1, "unknown size"), (1023, "1023 B"), (1024, "1.0 KiB"), (1536, "1.5 KiB")],
     )
     def test__format_size(self, size: int, expected: str) -> None:
@@ -148,22 +148,24 @@ class TestRemoteCleanup:
         ready = remote.add(path="ready.jpg", data=b"new")
         held = remote.add(path="held.jpg", data=b"old")
         missing = remote.add(path="no-copy.jpg")
+        unverified = remote.add(path="no-hash.jpg", data=b"same bytes", checksum=None)
         folder = tmp_path / "2025/raw"
         folder.mkdir(parents=True)
         (folder / ready.path).write_bytes(b"new")
         (folder / held.path).write_bytes(b"old")
+        (folder / unverified.path).write_bytes(b"same bytes")
         cleanup = RemoteCleanup(client=remote, step=copy_step, batch_size=2)
         result = RunResult()
         cleanup.run(
             source=copy_step.source,
-            entries=[ready, held, missing],
+            entries=[ready, held, missing, unverified],
             result=result,
             dry_run=False,
             upstream=[held],
         )
         assert result == RunResult(source_deleted=1)
         assert remote.removed == [ready.path]
-        assert remote.entries == [held, missing]
+        assert remote.entries == [held, missing, unverified]
 
     def test__delete_batch__failure_does_not_count_deletions(
         self, copy_step: StepConfig, remote: FakeRclone, monkeypatch: pytest.MonkeyPatch

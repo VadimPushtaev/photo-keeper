@@ -2,10 +2,13 @@ import json
 import subprocess
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from photo_keeper.errors import KeeperError
-from photo_keeper.json_value import JsonValue
 from photo_keeper.media.media_info import MediaInfo
+
+if TYPE_CHECKING:
+    from photo_keeper.json_value import JsonValue
 
 _CAPTURE_TAGS = ("DateTimeOriginal", "CreationDate", "MediaCreateDate", "CreateDate")
 
@@ -14,8 +17,8 @@ class MediaReader:
     @staticmethod
     def read(path: Path) -> MediaInfo:
         try:
-            result = subprocess.run(
-                [
+            result = subprocess.run(  # noqa: S603 -- pass the filename as one argument to ExifTool.
+                [  # noqa: S607 -- use ExifTool from PATH.
                     "exiftool",
                     "-j",
                     *("-" + tag for tag in _CAPTURE_TAGS),

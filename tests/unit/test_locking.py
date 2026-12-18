@@ -15,7 +15,7 @@ from photo_keeper.locking.run_locks import RunLocks
 
 
 @pytest.mark.parametrize(
-    "first,second,expected",
+    ("first", "second", "expected"),
     [
         (("cloud:/Camera", "read"), ("CLOUD:/camera/raw", "delete"), True),
         (("cloud:/Camera", "read"), ("cloud:/Camera/raw", "read"), False),
@@ -25,7 +25,7 @@ from photo_keeper.locking.run_locks import RunLocks
     ],
 )
 def test_conflicts__is_symmetric(
-    first: tuple[str, AccessMode], second: tuple[str, AccessMode], expected: bool
+    *, first: tuple[str, AccessMode], second: tuple[str, AccessMode], expected: bool
 ) -> None:
     left = PathAccess(path=Path(first[0]), mode=first[1])
     right = PathAccess(path=Path(second[0]), mode=second[1])
@@ -42,24 +42,24 @@ class TestRunLocks:
     def test_destination__exclusive_writer_is_rejected_while_readers_hold_lock(
         self, tmp_path: Path
     ) -> None:
-        with RunLocks.destination(root=tmp_path, shared=True):
-            with RunLocks.destination(root=tmp_path, shared=True):
-                with (
-                    pytest.raises(KeeperError, match="Another copy run"),
-                    RunLocks.destination(root=tmp_path),
-                ):
-                    pytest.fail("exclusive lock acquired")
+        with (
+            RunLocks.destination(root=tmp_path, shared=True),
+            RunLocks.destination(root=tmp_path, shared=True),
+            pytest.raises(KeeperError, match="Another copy run"),
+            RunLocks.destination(root=tmp_path),
+        ):
+            pytest.fail("exclusive lock acquired")
         with RunLocks.destination(root=tmp_path):
             assert (tmp_path / ".photo-keeper.lock").is_file()
 
     def test_chain__rejects_duplicate_name_and_releases_it(self, tmp_path: Path) -> None:
         locks = RunLocks(directory=tmp_path)
-        with locks.chain(name="phone", steps=()):
-            with (
-                pytest.raises(KeeperError, match="already running"),
-                locks.chain(name="phone", steps=()),
-            ):
-                pytest.fail("duplicate chain acquired a lock")
+        with (
+            locks.chain(name="phone", steps=()),
+            pytest.raises(KeeperError, match="already running"),
+            locks.chain(name="phone", steps=()),
+        ):
+            pytest.fail("duplicate chain acquired a lock")
         with locks.chain(name="phone", steps=()):
             assert list(locks._active_runs()) == [("phone", [])]
 
@@ -139,8 +139,9 @@ class TestRunLocks:
         target.write_text("keep")
         alias = tmp_path / "alias"
         alias.symlink_to(target)
-        with pytest.raises(OSError) as exc:
-            with RunLocks._open_lock(path=alias, create=True):
-                pytest.fail("opened a symlink")
-        assert exc.value.errno == errno.ELOOP
+        with (
+            pytest.raises(OSError, check=lambda exc: exc.errno == errno.ELOOP),
+            RunLocks._open_lock(path=alias, create=True),
+        ):
+            pytest.fail("opened a symlink")
         assert target.read_text() == "keep"
