@@ -1,5 +1,6 @@
 """Frozen Python projections and the native operations on their fields."""
 
+import json
 from datetime import datetime
 
 from photo_keeper.bindings.library import library
@@ -10,4 +11,4 @@ WindowFields = keyword_record(
     module="photo_keeper.config.modified_window",
     types={"modified_from": datetime, "modified_before": datetime},
 )
-WindowBounds = library.value_class("make_window_bounds")
+WindowBounds = library.value_class("make_window_bounds", inputs={"stamps": json.dumps})

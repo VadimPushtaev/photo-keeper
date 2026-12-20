@@ -24,8 +24,9 @@ class ModifiedWindow(WindowFields):
         return included
 
     def select(self, entries: list[RemoteFile]) -> list[RemoteFile]:
+        listing = tuple(entries)
         result = self._bounds.select_rows(
-            [None if entry.modified is None else host_time(entry.modified) for entry in entries]
+            [None if entry.modified is None else host_time(entry.modified) for entry in listing]
         )
         if result is None:
             raise TypeError("can't compare offset-naive and offset-aware datetimes")
@@ -36,7 +37,7 @@ class ModifiedWindow(WindowFields):
             self.modified_from.isoformat(),
             self.modified_before.isoformat(),
             len(indices),
-            len(entries) - len(indices) - missing,
+            len(listing) - len(indices) - missing,
             missing,
         )
-        return [entries[index] for index in indices]
+        return [listing[index] for index in indices]

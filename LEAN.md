@@ -12,6 +12,14 @@ Keep a Python value type when callers rely on `pathlib.Path`, keyword arguments,
 
 `Layout.folders()` returns all matches in discovery order as a fresh Python list. Lean returns an array of `Folder` records. The library generates the public frozen dataclass from the Lean fields and their `none` defaults. Photo Keeper converts each path to `pathlib.Path`. Both backup and organize consume the complete result. Lean runs the traversal and imports two [Python filesystem operations](src/photo_keeper/_layout_fs.py) through lean.py. They check a path with `lstat` and scan a directory descriptor opened with `O_NOFOLLOW`. Lean supplies the filename filter and decides when to descend. The bridge returns the original filesystem exception to the Python caller. Compiled Lean tests can supply a deterministic filesystem through the same [interface](lean/PhotoKeeper/Layout/Directory.lean).
 
+## Step configuration and remote listings
+
+[`RemoteFile`](lean/PhotoKeeper/RemoteFile.lean), [`ModifiedWindow`](lean/PhotoKeeper/ModifiedWindow.lean), and [`StepConfig`](lean/PhotoKeeper/StepConfig.lean) define their records in Lean. The default Lean step uses `Layout` and integer timestamps. The same operations can work on host timestamps and references to existing Python objects.
+
+The Python API uses frozen, keyword-only dataclasses. A [shared binding](src/photo_keeper/bindings/records.py) reads Lean's reflected field names, order, types, and optional defaults. It uses Python types for paths, datetimes, and nested layouts. Type stubs describe the generated fields for mypy.
+
+Window selection makes one native call per listing. Python sends the listing's timestamps as one JSON array of integers and nulls, using exact wall-clock microseconds, timezone identity, and UTC offset. Lean decodes the array into typed timestamps before selection. Lean interprets naive listing times as UTC, checks the half-open interval, and returns the matching positions and the count of missing timestamps. Python resolves those positions against the same snapshot used for filtering, returns the original file objects, and logs the counts. Step outputs use the same idea to preserve the original layout objects, including repeated routes. [Window binding](lean/PhotoKeeper/Bindings/Window.lean) · [Step binding](lean/PhotoKeeper/Bindings/Step.lean)
+
 ## Organizing a Lean module
 
 Keep each implementation file focused on one responsibility. For a module such as `Layout/Overlap.lean`, put its proof files in the sibling directory `Layout/Overlap/`.

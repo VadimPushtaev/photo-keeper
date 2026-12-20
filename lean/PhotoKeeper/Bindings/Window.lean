@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import LeanPy.Attr
 import PhotoKeeper.ModifiedWindow
 
@@ -32,9 +33,14 @@ def WindowBounds := ModifiedWindow HostTime
     (stamp : Int × Nat × Option Int) : Option Bool :=
   ModifiedWindow.includes w compareHostTime (listingTime stamp)
 
-@[python "window_select"] def select_rows (w : WindowBounds)
-    (stamps : List (Option (Int × Nat × Option Int))) : Option (List Nat × Nat) := do
+def selectIndices (w : WindowBounds) (stamps : List (Option HostTime)) : Option (List Nat × Nat) := do
   let (rows, missing) ← ModifiedWindow.select w compareHostTime (fun row => row.1.map listingTime) stamps.zipIdx
   return (rows.map Prod.snd, missing)
+
+/-- Transfer a whole listing in one string instead of allocating each nested timestamp via ctypes. -/
+@[python "window_select"] def select_rows (w : WindowBounds) (stamps : String) :
+    IO (Option (List Nat × Nat)) := do
+  let rows ← IO.ofExcept (Lean.Json.parse stamps >>= Lean.fromJson?)
+  return selectIndices w rows
 
 end PhotoKeeper.Bindings
