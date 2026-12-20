@@ -7,7 +7,6 @@ from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_loader import ConfigLoader
 from photo_keeper.config.config_values import ConfigValues, TomlValue
 from photo_keeper.config.deletion_config import DeletionConfig
-from photo_keeper.config.modified_window import ModifiedWindow
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.config.step_parser import StepParser
 from photo_keeper.layout import Layout
@@ -40,10 +39,10 @@ def test_remote_source__recognizes_reserved_cleanup_folder_case_insensitively() 
 
 
 @pytest.fixture
-def window() -> ModifiedWindow:
-    return ModifiedWindow(
-        modified_from=datetime(2025, 1, 1, tzinfo=UTC),
-        modified_before=datetime(2025, 2, 1, tzinfo=UTC),
+def bounds() -> tuple[datetime, datetime]:
+    return (
+        datetime(2025, 1, 1, tzinfo=UTC),
+        datetime(2025, 2, 1, tzinfo=UTC),
     )
 
 
@@ -56,20 +55,28 @@ def window() -> ModifiedWindow:
         ("2025-02-01T02:00:00+02:00", False),
     ],
 )
-def test__includes__half_open_interval(
-    *, window: ModifiedWindow, stamp: str, expected: bool
+def test_select_remote_files__half_open_interval(
+    *, bounds: tuple[datetime, datetime], stamp: str, expected: bool, remote: FakeRclone
 ) -> None:
-    assert window._includes(datetime.fromisoformat(stamp)) is expected
+    step = StepConfig(
+        kind="copy", source="cloud:in", destination=Layout(Path("/archive")), window=bounds
+    )
+    entry = remote.add(path="photo.jpg", modified=datetime.fromisoformat(stamp))
+    assert step.select_remote_files([entry]) == ([entry] if expected else [])
 
 
-def test_select__preserves_order_and_skips_missing_timestamps(
-    window: ModifiedWindow, remote: FakeRclone
+def test_select_remote_files__preserves_order_and_skips_missing_timestamps(
+    bounds: tuple[datetime, datetime], remote: FakeRclone
 ) -> None:
-    last = remote.add(path="last.jpg", modified=window.modified_before - timedelta(seconds=1))
+    step = StepConfig(
+        kind="copy", source="cloud:in", destination=Layout(Path("/archive")), window=bounds
+    )
+    start, stop = bounds
+    last = remote.add(path="last.jpg", modified=stop - timedelta(seconds=1))
     missing = remote.add(path="missing.jpg", modified=None)
-    first = remote.add(path="first.jpg", modified=window.modified_from)
-    outside = remote.add(path="outside.jpg", modified=window.modified_before)
-    assert window.select([last, missing, first, outside]) == [last, first]
+    first = remote.add(path="first.jpg", modified=start)
+    outside = remote.add(path="outside.jpg", modified=stop)
+    assert step.select_remote_files([last, missing, first, outside]) == [last, first]
 
 
 def test_parse__previous_requires_an_earlier_step(tmp_path: Path) -> None:
@@ -83,12 +90,9 @@ def test__layout__rejects_repeated_placeholder(tmp_path: Path) -> None:
         StepParser._layout(value=str(tmp_path / "{year}/{year}"), label="output")
 
 
-def test__modified_window(window: ModifiedWindow) -> None:
-    bounds: dict[str, TomlValue] = {
-        "modified_from": window.modified_from,
-        "modified_before": window.modified_before,
-    }
-    assert StepParser._modified_window(value=bounds, label="phone") == window
+def test__window_bounds(bounds: tuple[datetime, datetime]) -> None:
+    table: dict[str, TomlValue] = {"modified_from": bounds[0], "modified_before": bounds[1]}
+    assert StepParser._window_bounds(value=table, label="phone") == bounds
 
 
 def test___post_init__() -> None:

@@ -1,4 +1,3 @@
-import PhotoKeeper.Bindings.Window
 import PhotoKeeper.Bindings.Step
 import LeanPy.Export
 import PhotoKeeper.PythonFS

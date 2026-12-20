@@ -26,7 +26,7 @@ class RemoteStepProcessor:
         pending = []
         upstream = self.client.list_files(source=source, recursive=self.step.recursive)
         # Keep the full listing for presence checks by downstream cleanup.
-        eligible = self.step.window.select(upstream) if self.step.window else upstream
+        eligible = self.step.select_remote_files(upstream)
         for entry in eligible:
             try:
                 existing = archive.find_existing(entry)

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
+from datetime import datetime
 
-from photo_keeper.config.modified_window import ModifiedWindow
+from photo_keeper.bindings.timestamps import HostTime
 from photo_keeper.layout import Layout
 
 @dataclass(frozen=True, kw_only=True)
@@ -12,12 +13,14 @@ class StepFields:
     recursive: bool = True
     date_source: str = "capture"
     delete_source: bool = False
-    window: ModifiedWindow | None = None
+    window: tuple[datetime, datetime] | None = None
     requests_per_second: float | None = None
 
 @dataclass(frozen=True)
 class StepOptions:
     kind: bytes
     route_count: int
-    def kind_alias(self) -> str | None: ...
+    bounds: tuple[HostTime, HostTime] | None
+    def validate(self) -> tuple[str | None, str | None]: ...
     def output_slots(self) -> list[int | None]: ...
+    def select_rows(self, stamps: list[HostTime | None]) -> tuple[list[int] | None, int] | None: ...

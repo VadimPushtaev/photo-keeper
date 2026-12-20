@@ -28,4 +28,16 @@ def outputLayouts (destination : α) (routes : List (κ × α)) : List α :=
 def outputs (s : StepConfig layout time) : List layout :=
   outputLayouts s.destination s.routes
 
+/-- An unrestricted step can reuse its entire input without inspecting the timestamps. -/
+inductive Selection (α : Type) where
+  | all
+  | filtered (rows : List α) (missing : Nat)
+  deriving DecidableEq, Repr
+
+def selectRemoteFiles (window : Option (ModifiedWindow τ)) (cmp : τ → τ → Option Ordering)
+    (stamp : α → Option τ) (rows : List α) : Option (Selection α) := do
+  let some w := window | return .all
+  let (kept, missing) ← w.select cmp stamp rows
+  return .filtered kept missing
+
 end PhotoKeeper.StepConfig

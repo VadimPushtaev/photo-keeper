@@ -7,7 +7,6 @@ from unittest.mock import Mock
 import pytest
 
 from photo_keeper.chain.run_result import RunResult
-from photo_keeper.config.modified_window import ModifiedWindow
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Folder, Layout
@@ -86,9 +85,9 @@ class TestRemoteStepProcessor:
     def test_run__preview_returns_the_full_listing(
         self, tmp_path: Path, copy_step: StepConfig, remote: FakeRclone
     ) -> None:
-        window = ModifiedWindow(
-            modified_from=datetime(2025, 1, 1, tzinfo=UTC),
-            modified_before=datetime(2026, 1, 1, tzinfo=UTC),
+        window = (
+            datetime(2025, 1, 1, tzinfo=UTC),
+            datetime(2026, 1, 1, tzinfo=UTC),
         )
         step = replace(copy_step, window=window)
         assert isinstance(step.source, str)

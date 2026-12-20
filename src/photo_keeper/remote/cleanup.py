@@ -30,7 +30,7 @@ class RemoteCleanup:
         archive = RemoteArchive(client=self.client, step=self.step)
         earlier = UpstreamFiles(entries=upstream, storage=archive.storage)
         candidates: list[Path] = []
-        eligible = self.step.window.select(entries) if self.step.window else entries
+        eligible = self.step.select_remote_files(entries)
         for entry in eligible:
             if entry.checksum is None:
                 continue
