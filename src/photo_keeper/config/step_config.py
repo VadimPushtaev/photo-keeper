@@ -1,25 +1,22 @@
 from dataclasses import dataclass
 
-from photo_keeper.config.modified_window import ModifiedWindow
+from photo_keeper.bindings.step_values import StepFields, StepOptions
 from photo_keeper.layout import Layout
 
 
 @dataclass(frozen=True, kw_only=True)
-class StepConfig:
-    kind: str
-    source: str | Layout  # An rclone remote, a local layout, or "previous".
-    destination: Layout
-    routes: tuple[tuple[str, Layout], ...] = ()
-    recursive: bool = True
-    date_source: str = "capture"
-    delete_source: bool = False
-    window: ModifiedWindow | None = None
-    requests_per_second: float | None = None
-
+class StepConfig(StepFields):
     def __post_init__(self) -> None:
-        if self.kind == "sort":
-            object.__setattr__(self, "kind", "organize")
+        if (alias := self._options.kind_alias()) is not None:
+            object.__setattr__(self, "kind", alias)
+
+    @property
+    def _options(self) -> StepOptions:
+        return StepOptions(
+            kind=self.kind.encode("utf-8", "surrogatepass"), route_count=len(self.routes)
+        )
 
     @property
     def outputs(self) -> tuple[Layout, ...]:
-        return (self.destination, *(layout for _, layout in self.routes))
+        slots = self._options.output_slots()
+        return tuple(self.destination if i is None else self.routes[i][1] for i in slots)
