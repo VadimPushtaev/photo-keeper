@@ -8,3 +8,11 @@ import PhotoKeeper.Layout.Theorems
 import PhotoKeeper.Layout.Tests
 import PhotoKeeper.Layout.Directory.Theorems
 import PhotoKeeper.Layout.Directory.Tests
+import PhotoKeeper.RemoteFile.Theorems
+import PhotoKeeper.RemoteFile.Tests
+import PhotoKeeper.ModifiedWindow.Theorems
+import PhotoKeeper.ModifiedWindow.Tests
+import PhotoKeeper.StepConfig.Theorems
+import PhotoKeeper.StepConfig.Tests
+import PhotoKeeper.Bindings.Step.Theorems
+import PhotoKeeper.Bindings.Window.Theorems

@@ -1,11 +1,8 @@
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from photo_keeper.bindings.records import keyword_record
 
-@dataclass(frozen=True, kw_only=True)
-class RemoteFile:
-    path: Path
-    size: int
-    modified: datetime | None
-    checksum: tuple[str, str] | None
+RemoteFile = keyword_record(
+    "RemoteFile", module=__name__, types={"path": Path, "modified": datetime | None}
+)
