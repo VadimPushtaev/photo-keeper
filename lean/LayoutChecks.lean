@@ -17,3 +17,9 @@ import PhotoKeeper.StepConfig.Tests
 import PhotoKeeper.Bindings.Step.Theorems
 import PhotoKeeper.Bindings.Step.Selection.Theorems
 import PhotoKeeper.Bindings.Step.Selection.Tests
+import PhotoKeeper.Paths.Access.Theorems
+import PhotoKeeper.Paths.Access.Tests
+import PhotoKeeper.Paths.Plan.Theorems
+import PhotoKeeper.Paths.Plan.Tests
+import PhotoKeeper.Bindings.Paths.Theorems
+import PhotoKeeper.Bindings.Paths.Tests
