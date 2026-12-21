@@ -2,17 +2,18 @@ import inspect
 import pickle
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import FrozenInstanceError, fields, replace
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
-from typing import get_type_hints
+from typing import get_type_hints, override
 from unittest.mock import Mock
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from photo_keeper.bindings.library import library
 from photo_keeper.bindings.records import keyword_record
 from photo_keeper.bindings.timestamps import host_time
-from photo_keeper.config.modified_window import ModifiedWindow
+from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
 from photo_keeper.remote.remote_file import RemoteFile
@@ -78,66 +79,138 @@ def test_outputs__returns_the_original_layouts_including_duplicates() -> None:
     assert pickle.loads(pickle.dumps(step)) == step  # noqa: S301 -- local dataclass round trip.
 
 
-def test__bounds__converts_each_endpoint_without_normalizing_its_timezone() -> None:
+@pytest.fixture
+def copy_step() -> StepConfig:
+    return StepConfig(kind="copy", source="cloud:inbox", destination=Layout(Path("/archive")))
+
+
+def test__options__converts_each_endpoint_without_normalizing_its_timezone(
+    copy_step: StepConfig,
+) -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     stop = start + timedelta(days=1)
-    window = ModifiedWindow(modified_from=start, modified_before=stop)
-    assert window._bounds.start == host_time(start)
-    assert window._bounds.stop == host_time(stop)
+    step = replace(copy_step, window=(start, stop))
+    assert step._options.bounds == (host_time(start), host_time(stop))
 
 
-def test__includes__treats_a_naive_remote_timestamp_as_utc() -> None:
+def test_select_remote_files__treats_a_naive_remote_timestamp_as_utc(copy_step: StepConfig) -> None:
     stamp = datetime.fromisoformat("2025-01-01T04:00:00.000001")
     start = stamp.replace(tzinfo=UTC)
-    window = ModifiedWindow(modified_from=start, modified_before=start + timedelta(microseconds=1))
-    assert window._includes(stamp)
+    step = replace(copy_step, window=(start, start + timedelta(microseconds=1)))
+    entry = RemoteFile(path=Path("a"), size=-1, modified=stamp, checksum=None)
+    assert step.select_remote_files([entry]) == [entry]
 
 
-def test_select__preserves_identity_duplicates_and_same_zone_fold_in_a_worker() -> None:
+def test_select_remote_files__preserves_identity_duplicates_and_same_zone_fold_in_a_worker(
+    copy_step: StepConfig,
+) -> None:
     zone = ZoneInfo("America/New_York")
     start = datetime(2025, 11, 2, 1, 30, tzinfo=zone, fold=0)
-    window = ModifiedWindow(modified_from=start, modified_before=start + timedelta(minutes=5))
+    step = replace(copy_step, window=(start, start + timedelta(minutes=5)))
     entry = RemoteFile(path=Path("a"), size=-1, modified=start.replace(fold=1), checksum=None)
     other = replace(entry, modified=start.replace(fold=1).astimezone(UTC))
     missing = replace(entry, modified=None)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        selected = pool.submit(window.select, [missing, entry, other, entry]).result()
+        selected = pool.submit(step.select_remote_files, [missing, entry, other, entry]).result()
     first, second = selected
     assert first is entry
     assert second is entry
 
 
-def test__includes__distinguishes_adjacent_microseconds_near_datetime_max() -> None:
+def test_select_remote_files__distinguishes_adjacent_microseconds_near_datetime_max(
+    copy_step: StepConfig,
+) -> None:
     stop = datetime.max.replace(tzinfo=UTC)
     start = stop - timedelta(microseconds=1)
-    window = ModifiedWindow(modified_from=start, modified_before=stop)
-    assert window._includes(start)
-    assert not window._includes(stop)
+    step = replace(copy_step, window=(start, stop))
+    entry = RemoteFile(path=Path("a"), size=1, modified=start, checksum=None)
+    assert step.select_remote_files([entry, replace(entry, modified=stop)]) == [entry]
 
 
-def test_select__raises_for_incomparable_dates_only_when_compared() -> None:
-    aware = datetime(2026, 1, 1, tzinfo=UTC)
-    window = ModifiedWindow(modified_from=aware, modified_before=aware.replace(tzinfo=None))
-    missing = RemoteFile(path=Path("a"), size=0, modified=None, checksum=None)
-    assert window.select([missing, replace(missing, modified=aware - timedelta(days=1))]) == []
-    with pytest.raises(TypeError, match="offset-naive and offset-aware"):
-        window.select([replace(missing, modified=aware)])
-    with pytest.raises(TypeError, match="offset-naive and offset-aware"):
-        window._includes(aware)
+def test___post_init____rejects_invalid_window_bounds(copy_step: StepConfig) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with pytest.raises(ConfigError, match="UTC offsets"):
+        replace(copy_step, window=(start, start.replace(tzinfo=None)))
+    with pytest.raises(ConfigError, match="must precede"):
+        replace(copy_step, window=(start, start))
 
 
-def test_select__uses_same_listing_for_filtering_and_returned_files(
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        (),
+        (datetime(2026, 1, 1, tzinfo=UTC),),
+        (datetime(2026, 1, 1, tzinfo=UTC),) * 3,
+        ("2026-01-01", "2026-01-02"),
+        [datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC)],
+    ],
+    ids=["empty", "missing-end", "extra-bound", "strings", "mutable-list"],
+)
+def test___post_init____rejects_malformed_window(copy_step: StepConfig, bounds: object) -> None:
+    with pytest.raises(ConfigError, match="window must be a tuple of two datetimes"):
+        replace(copy_step, window=bounds)  # type: ignore[arg-type]  # Untyped callers.
+
+
+def test_select_remote_files__without_window_returns_entire_listing(
+    copy_step: StepConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    undated = RemoteFile(path=Path("a"), size=0, modified=None, checksum=None)
+    dated = replace(undated, modified=datetime(2026, 1, 1, tzinfo=UTC))
+    entries = [undated, dated, undated]
+    encode_time = Mock(side_effect=AssertionError("Unrestricted steps do not need timestamps"))
+    monkeypatch.setattr("photo_keeper.config.step_config.host_time", encode_time)
+    assert copy_step.select_remote_files(entries) is entries
+    assert entries == [undated, dated, undated]
+    encode_time.assert_not_called()
+
+
+def test_select_remote_files__uses_same_listing_for_filtering_and_returned_files(
+    copy_step: StepConfig,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
-    window = ModifiedWindow(modified_from=start, modified_before=start + timedelta(days=1))
+    stop = start + timedelta(days=1)
+    step = replace(copy_step, window=(start, stop))
     original = RemoteFile(path=Path("keep"), size=1, modified=start, checksum=None)
-    entries = [original, replace(original, path=Path("outside"), modified=window.modified_before)]
+    entries = [original, replace(original, path=Path("outside"), modified=stop)]
     monkeypatch.setattr(
-        "photo_keeper.config.modified_window.logger.info",
+        "photo_keeper.config.step_config.logger.info",
         Mock(side_effect=lambda *_: entries.reverse()),
     )
 
-    selected = window.select(entries)
+    selected = step.select_remote_files(entries)
     assert len(selected) == 1
     assert selected[0] is original
+
+
+def test_select_remote_files__rejects_an_incomparable_listing_time(copy_step: StepConfig) -> None:
+    class NoOffset(tzinfo):
+        @override
+        def utcoffset(self, dt: datetime | None) -> None:
+            return None
+
+        @override
+        def dst(self, dt: datetime | None) -> None:
+            return None
+
+        @override
+        def tzname(self, dt: datetime | None) -> str:
+            return "floating"
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    step = replace(copy_step, window=(start, start + timedelta(days=1)))
+    entry = RemoteFile(
+        path=Path("floating"), size=1, modified=start.replace(tzinfo=NoOffset()), checksum=None
+    )
+    with pytest.raises(TypeError, match="offset-naive and offset-aware"):
+        step.select_remote_files([entry])
+
+
+def test_select_remote_files__window_is_private_to_lean(copy_step: StepConfig) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    step = replace(copy_step, window=(start, start + timedelta(days=1)))
+    assert step.select_remote_files([]) == []
+    assert library.registry.find_type("PhotoKeeper.ModifiedWindow") is None
+    for export in ("make_window_bounds", "window_includes", "window_select"):
+        assert not hasattr(library, export)

@@ -15,4 +15,5 @@ import PhotoKeeper.ModifiedWindow.Tests
 import PhotoKeeper.StepConfig.Theorems
 import PhotoKeeper.StepConfig.Tests
 import PhotoKeeper.Bindings.Step.Theorems
-import PhotoKeeper.Bindings.Window.Theorems
+import PhotoKeeper.Bindings.Step.Selection.Theorems
+import PhotoKeeper.Bindings.Step.Selection.Tests

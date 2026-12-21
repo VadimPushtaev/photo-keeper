@@ -5,7 +5,6 @@ from sys import float_info
 from photo_keeper.bindings.library import FIELDS
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_values import ConfigValues, TomlValue
-from photo_keeper.config.modified_window import ModifiedWindow
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
 
@@ -69,21 +68,24 @@ class StepParser:
         if "window" in table:
             if not remote_source:
                 raise ConfigError(f"{label} window requires a copy step with from.rclone.")
-            window = cls._modified_window(value=table["window"], label=label)
+            window = cls._window_bounds(value=table["window"], label=label)
         request_rate = cls._request_rate(
             request_rate=table.get("requests_per_second"), remote_source=remote_source, label=label
         )
-        return StepConfig(
-            kind=kind,
-            source=source,
-            destination=destination,
-            routes=routes,
-            recursive=recursive,
-            date_source=date_source,
-            delete_source=delete,
-            window=window,
-            requests_per_second=request_rate,
-        )
+        try:
+            return StepConfig(
+                kind=kind,
+                source=source,
+                destination=destination,
+                routes=routes,
+                recursive=recursive,
+                date_source=date_source,
+                delete_source=delete,
+                window=window,
+                requests_per_second=request_rate,
+            )
+        except ConfigError as exc:
+            raise ConfigError(f"{label} {exc}") from exc
 
     @classmethod
     def _source(
@@ -159,17 +161,10 @@ class StepParser:
         return Layout(path)
 
     @staticmethod
-    def _modified_window(*, value: TomlValue, label: str) -> ModifiedWindow:
+    def _window_bounds(*, value: TomlValue, label: str) -> tuple[datetime, datetime]:
         if not isinstance(value, dict) or value.keys() != {"modified_from", "modified_before"}:
             raise ConfigError(f"{label} window requires modified_from and modified_before.")
         start, end = value["modified_from"], value["modified_before"]
-        if (
-            not isinstance(start, datetime)
-            or start.tzinfo is None
-            or not isinstance(end, datetime)
-            or end.tzinfo is None
-        ):
+        if not isinstance(start, datetime) or not isinstance(end, datetime):
             raise ConfigError(f"{label} window boundaries must be TOML datetimes with UTC offsets.")
-        if start >= end:
-            raise ConfigError(f"{label} window modified_from must precede modified_before.")
-        return ModifiedWindow(modified_from=start, modified_before=end)
+        return start, end
