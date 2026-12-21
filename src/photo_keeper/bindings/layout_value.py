@@ -12,7 +12,6 @@ LayoutValue = library.value_class(
         "root": conversions.path,
         "render": conversions.path,
         "fields": frozenset,
-        "overlaps": bool,
     },
 )
 folder_rows = LayoutValue.folders
