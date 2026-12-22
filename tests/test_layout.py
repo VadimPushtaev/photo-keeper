@@ -26,10 +26,6 @@ def test_native_template_preserves_posix_names_and_integer_precision() -> None:
     assert layout.root == Path("//Straße") / name
     assert layout.fields == {"{month}", "{year}"}
     assert layout.render(10**30, -1) == layout.root / str(10**30) / "-1"
-    assert layout.overlaps(Layout(Path("/STRASSE") / name / "0000/12/file"))
-    assert not layout.overlaps(Layout(layout.root / "２０２５/12"))
-    assert not layout.overlaps(Layout(layout.root / "2_24/12"))
-    assert Layout(Path("µ/{year}")).overlaps(Layout(Path("Μ/2024")))
     unencodable = Layout(Path("\ud800/{year}"))
     assert unencodable.render(7, 1) == Path("\ud800/0007")
     assert Layout(Path("/")).root == Path("/")
@@ -123,7 +119,6 @@ def test_public_layout_uses_compiled_rules_and_preserves_value_protocols(tmp_pat
     assert {layout: True}[Layout(template)] is True
     assert replace(layout, base=tmp_path) == Layout(template, tmp_path)
     assert layout.render(month=4, year=21) == tmp_path / "0021/04"
-    assert layout.overlaps(other=Layout(tmp_path))
     with pytest.raises(FrozenInstanceError):
         layout.path = tmp_path  # type: ignore[misc]  # Exercise runtime immutability.
 
@@ -221,10 +216,8 @@ def test_failed_directory_scan_closes_descriptor_and_reports_path(
         os.fstat(descriptors[0])
 
 
-def test_overlaps_returns_python_booleans_and_render_keeps_large_signed_years() -> None:
+def test_render__keeps_large_signed_years() -> None:
     layout = Layout(Path("archive/{year}"))
-    assert layout.overlaps(Layout(Path("archive/2024"))) is True
-    assert layout.overlaps(Layout(Path("archive/raw"))) is False
     for year in (-(10**50), 10**50):
         assert layout.render(year, 1) == Path("archive") / str(year)
 

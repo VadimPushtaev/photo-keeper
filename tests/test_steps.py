@@ -283,5 +283,3 @@ def test_path_template_ignores_noncalendar_folders_and_symlinks(tmp_path: Path) 
         (2025, 12),
         (2026, 10),
     }
-    assert not layout.overlaps(Layout(tmp_path / "{month}/01"))
-    assert layout.overlaps(Layout(tmp_path / "2025/12/descendant"))

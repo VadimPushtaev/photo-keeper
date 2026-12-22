@@ -2,7 +2,8 @@ from datetime import datetime
 from pathlib import Path
 from sys import float_info
 
-from photo_keeper.bindings.library import FIELDS
+from photo_keeper.bindings.library import FIELDS, library
+from photo_keeper.bindings.plan_paths import plan_paths
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.config_values import ConfigValues, TomlValue
 from photo_keeper.config.step_config import StepConfig
@@ -15,17 +16,24 @@ class StepParser:
         if not isinstance(value, list) or not value:
             raise ConfigError(f"{chain_label} steps must be a nonempty array of tables.")
         steps: list[StepConfig] = []
-        protected: list[Layout] = []
-        for number, table in enumerate(value, start=1):
-            label = f"{chain_label} step {number}"
-            step = cls._step(table=table, label=label, has_previous=bool(steps))
-            if isinstance(step.source, Layout):
-                protected.append(step.source)
-            if any(output.overlaps(other) for output in step.outputs for other in protected):
-                raise ConfigError(f"{label} output overlaps an input or another step's output.")
-            protected.extend(step.outputs)
-            steps.append(step)
+        try:
+            for number, table in enumerate(value, start=1):
+                label = f"{chain_label} step {number}"
+                steps.append(cls._step(table=table, label=label, has_previous=bool(steps)))
+        except ConfigError:
+            # An earlier overlap takes precedence over a malformed later step.
+            cls._check_paths(steps=steps, chain_label=chain_label)
+            raise
+        cls._check_paths(steps=steps, chain_label=chain_label)
         return tuple(steps)
+
+    @staticmethod
+    def _check_paths(*, steps: list[StepConfig], chain_label: str) -> None:
+        number = library.first_plan_overlap(plan_paths(steps))
+        if number is not None:
+            raise ConfigError(
+                f"{chain_label} step {number} output overlaps an input or another step's output."
+            )
 
     @classmethod
     def _step(cls, *, table: TomlValue, label: str, has_previous: bool) -> StepConfig:
@@ -113,13 +121,9 @@ class StepParser:
         for key, route_value in routes_value.items():
             if key not in {"video", "png", "jpeg_without_camera"}:
                 raise ConfigError(f"{label} has an unknown route {key!r}.")
-            route = ConfigValues.text(value=route_value, label=f"{label} routes.{key}")
-            path = (
-                route
-                if Path(route).expanduser().is_absolute()
-                else str(destination.path / ConfigValues.relative_path(value=route, label="route"))
+            layout = cls._layout(
+                value=route_value, label=f"{label} routes.{key}", relative_to=destination.path
             )
-            layout = cls._layout(value=path, label=f"{label} routes.{key}")
             if layout.path.is_relative_to(destination.path):
                 layout = Layout(layout.path, base=destination.root)
             routes.append((key, layout))
@@ -143,9 +147,15 @@ class StepParser:
         return request_rate
 
     @staticmethod
-    def _layout(*, value: object, label: str) -> Layout:
+    def _layout(*, value: object, label: str, relative_to: Path | None = None) -> Layout:
         text = ConfigValues.text(value=value, label=label)
-        path = Path(text).expanduser()
+        try:
+            path = Path(text).expanduser()
+        except (RuntimeError, UnicodeEncodeError) as exc:
+            raise ConfigError(f"{label} cannot resolve the home directory in {text!r}.") from exc
+        if relative_to is not None and not path.is_absolute():
+            path = relative_to / ConfigValues.relative_path(value=text, label="route")
+            text = ConfigValues.text(value=str(path), label=label)
         if not path.is_absolute() or path == Path("/") or "\\" in text or ":" in text:
             raise ConfigError(f"{label} must be an absolute local folder.")
         seen = set()

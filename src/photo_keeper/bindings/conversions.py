@@ -20,8 +20,11 @@ def folder_path(name: object) -> Path:
     return path(library.path_bytes(name))
 
 
+def path_parts(path: Path) -> list[tuple[bytes, bytes]]:
+    return [(encode(p), encode(p.casefold())) for p in path.parts]
+
+
 def layout_args(
     path: Path, base: Path | None = None
 ) -> tuple[list[tuple[bytes, bytes]], list[bytes] | None]:
-    components = [(encode(p), encode(p.casefold())) for p in path.parts]
-    return components, None if base is None else [encode(p) for p in base.parts]
+    return path_parts(path), None if base is None else [encode(p) for p in base.parts]

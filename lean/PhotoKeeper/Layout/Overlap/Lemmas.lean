@@ -10,4 +10,12 @@ theorem compatible_comm (a b : Component) : compatible a b = compatible b a := b
 @[simp] theorem compatible_self (a : Component) : compatible a a = true := by
   simp [compatible]
 
+theorem overlaps_symmetric (a b : List Component) : overlaps a b = overlaps b a := by
+  induction a generalizing b with
+  | nil => cases b <;> rfl
+  | cons x xs ih =>
+    cases b with
+    | nil => rfl
+    | cons y ys => simp only [overlaps, compatible_comm x y, ih ys]
+
 end PhotoKeeper.Layout.Overlap

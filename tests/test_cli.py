@@ -1,3 +1,4 @@
+import pwd
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -27,6 +28,41 @@ def config_path(tmp_path: Path) -> Path:
 def test_main__check_config(config_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--config", str(config_path), "check-config"]) == 0
     assert "Configuration valid: 2 chain(s)." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("/in/nested", 'from = { local = "~missing/in" }\nto = "/out"', "step 1 output overlaps"),
+        ("/staged", 'from = { local = "~missing/in" }\nto = "/out"', "step 2 from.local"),
+        ("/staged", 'from = "previous"\nto = "~missing/out"', "step 2 to"),
+        (
+            "/staged",
+            'from = "previous"\nto = "/out"\nroutes = { video = "~missing/videos" }',
+            "step 2 routes.video",
+        ),
+    ],
+    ids=["earlier-overlap", "source", "destination", "route"],
+)
+def test_main__check_config_reports_first_error_when_home_is_unknown(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    case: tuple[str, str, str],
+) -> None:
+    first_output, second_step, diagnostic = case
+    monkeypatch.setattr(pwd, "getpwnam", Mock(side_effect=KeyError("missing")))
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "photos"\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { local = "/in" }\n'
+        f'to = "{first_output}"\n'
+        '[[chains.steps]]\ntype = "organize"\n'
+        f"{second_step}\n",
+        encoding="utf-8",
+    )
+    assert main(["--config", str(config), "check-config"]) == 2
+    assert diagnostic in caplog.text
 
 
 class TestCommandLine:
