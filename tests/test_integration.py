@@ -1,10 +1,11 @@
-"""Exercise the actual rclone and ExifTool commands without a cloud account."""
+"""Exercise the installed CLI and local rclone and ExifTool commands."""
 
 import json
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import zlib
 from pathlib import Path
 
@@ -16,6 +17,65 @@ from photo_keeper.cli import main
 def png_chunk(kind: bytes, data: bytes) -> bytes:
     payload = kind + data
     return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
+
+
+@pytest.mark.parametrize(
+    ("first_output", "diagnostic"),
+    [
+        ("/in/nested", "step 1 output overlaps"),
+        ("/staged", "step 2 from.local cannot resolve the home directory"),
+    ],
+    ids=["earlier-overlap", "unencodable-username"],
+)
+def test_check_config__unencodable_username_in_ascii_locale(
+    tmp_path: Path, first_output: str, diagnostic: str
+) -> None:
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { local = "/in" }\n'
+        f'to = "{first_output}"\n'
+        '[[chains.steps]]\ntype = "organize"\n'
+        'from = { local = "~missing\\u2603/in" }\nto = "/out"\n',
+        encoding="ascii",
+    )
+    result = subprocess.run(
+        [Path(sys.executable).with_name("photo-keeper"), "--config", config, "check-config"],
+        cwd=tmp_path,
+        env={**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert diagnostic in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("account_directory", [r"phone\archive", "phone:archive"])
+def test_check_config__relative_route_inherits_forbidden_character(
+    tmp_path: Path, account_directory: str
+) -> None:
+    account_home = tmp_path / account_directory
+    account_home.mkdir()
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\n'
+        '[[chains.steps]]\ntype = "organize"\nfrom = { local = "/in" }\n'
+        'to = "~/out"\nroutes = { video = "videos" }\n',
+        encoding="ascii",
+    )
+    result = subprocess.run(
+        [Path(sys.executable).with_name("photo-keeper"), "--config", config, "check-config"],
+        cwd=tmp_path,
+        env={**os.environ, "HOME": str(account_home)},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 2, result.stdout
+    assert "step 1 routes.video must be an absolute local folder" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 @pytest.mark.skipif(
