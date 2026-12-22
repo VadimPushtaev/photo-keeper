@@ -151,10 +151,11 @@ class StepParser:
         text = ConfigValues.text(value=value, label=label)
         try:
             path = Path(text).expanduser()
-        except RuntimeError as exc:
+        except (RuntimeError, UnicodeEncodeError) as exc:
             raise ConfigError(f"{label} cannot resolve the home directory in {text!r}.") from exc
         if relative_to is not None and not path.is_absolute():
             path = relative_to / ConfigValues.relative_path(value=text, label="route")
+            text = ConfigValues.text(value=str(path), label=label)
         if not path.is_absolute() or path == Path("/") or "\\" in text or ":" in text:
             raise ConfigError(f"{label} must be an absolute local folder.")
         seen = set()
