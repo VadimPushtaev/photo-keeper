@@ -158,7 +158,12 @@ class TestRunLocks:
         name = os.fsdecode(b"Stra\xc3\x9fe-\xff")
         path = tmp_path / name
         active = replace(copy_step, source=Layout(path), delete_source=True)
-        proposed = replace(copy_step, destination=Layout(path.with_name(name.upper()) / "sub"))
+        # Both paths overlap the active deletion. The plan publishes before it reads.
+        proposed = replace(
+            copy_step,
+            source=Layout(path / "input"),
+            destination=Layout(path.with_name(name.upper()) / "sub"),
+        )
         locks = RunLocks(directory=tmp_path)
         with (
             locks.chain(name="active", steps=(active,)),

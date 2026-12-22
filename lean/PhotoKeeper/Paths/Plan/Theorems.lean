@@ -23,4 +23,10 @@ theorem reject_overlapping_output (step : PlanStep) (guarded : List Layout) (o p
   · rename_i missing
     exact False.elim (missing found)
 
+/-- Starting with an empty guard, report the earliest conflicting step, numbered from one.
+A plan with no conflicting step returns none. -/
+theorem firstOverlap_reports_earliest_step (steps : List PlanStep) :
+    firstOverlap steps [] 1 = ((List.range steps.length).find? (overlapsAt steps [])).map (1 + ·) :=
+  firstOverlap_eq_find steps [] 1
+
 end PhotoKeeper.Paths
