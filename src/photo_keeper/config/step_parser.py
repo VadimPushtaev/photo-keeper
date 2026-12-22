@@ -121,13 +121,9 @@ class StepParser:
         for key, route_value in routes_value.items():
             if key not in {"video", "png", "jpeg_without_camera"}:
                 raise ConfigError(f"{label} has an unknown route {key!r}.")
-            route = ConfigValues.text(value=route_value, label=f"{label} routes.{key}")
-            path = (
-                route
-                if Path(route).expanduser().is_absolute()
-                else str(destination.path / ConfigValues.relative_path(value=route, label="route"))
+            layout = cls._layout(
+                value=route_value, label=f"{label} routes.{key}", relative_to=destination.path
             )
-            layout = cls._layout(value=path, label=f"{label} routes.{key}")
             if layout.path.is_relative_to(destination.path):
                 layout = Layout(layout.path, base=destination.root)
             routes.append((key, layout))
@@ -151,9 +147,14 @@ class StepParser:
         return request_rate
 
     @staticmethod
-    def _layout(*, value: object, label: str) -> Layout:
+    def _layout(*, value: object, label: str, relative_to: Path | None = None) -> Layout:
         text = ConfigValues.text(value=value, label=label)
-        path = Path(text).expanduser()
+        try:
+            path = Path(text).expanduser()
+        except RuntimeError as exc:
+            raise ConfigError(f"{label} cannot resolve the home directory in {text!r}.") from exc
+        if relative_to is not None and not path.is_absolute():
+            path = relative_to / ConfigValues.relative_path(value=text, label="route")
         if not path.is_absolute() or path == Path("/") or "\\" in text or ":" in text:
             raise ConfigError(f"{label} must be an absolute local folder.")
         seen = set()
