@@ -1,13 +1,11 @@
 import json
 import os
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper import _layout_fs
 from photo_keeper.bindings import conversions
-from photo_keeper.bindings.library import library
 
 
 def test__file_kind__distinguishes_directory_and_dangling_symlink(tmp_path: Path) -> None:
@@ -48,12 +46,12 @@ def test_decimal__preserves_large_integer() -> None:
     assert conversions.decimal(-(10**30)) == "-1" + "0" * 30
 
 
-def test_folder_path(monkeypatch: pytest.MonkeyPatch) -> None:
-    lean_value = object()
-    path_bytes = Mock(return_value=b"archive/2025")
-    monkeypatch.setattr(library, "path_bytes", path_bytes)
-    assert conversions.folder_path(lean_value) == Path("archive/2025")
-    path_bytes.assert_called_once_with(lean_value)
+def test_directory_parts__preserves_anchor_and_filesystem_bytes() -> None:
+    assert json.loads(conversions.directory_parts(Path("//dir/x\udcff"))) == [
+        list(b"//"),
+        list(b"dir"),
+        list(b"x\xed\xb3\xbf"),
+    ]
 
 
 def test_layout_args__retains_original_and_casefolded_components() -> None:

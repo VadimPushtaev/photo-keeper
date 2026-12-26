@@ -1,5 +1,7 @@
 from collections.abc import Iterator, Sequence
 
+from photo_keeper.bindings import conversions
+from photo_keeper.bindings.library import library
 from photo_keeper.layout import Layout
 from photo_keeper.local.local_file import LocalFile
 from photo_keeper.remote.remote_file import RemoteFile
@@ -12,27 +14,42 @@ class LocalFileScanner:
         self.recursive = recursive
 
     def files(self) -> Iterator[LocalFile]:
-        locations = {
-            folder.path: (layout, folder) for layout in self.layouts for folder in layout.folders()
-        }
-        for layout, base in locations.values():
-            LocalStorage.check_path(root=layout.root, path=base.path)
-            for folder, directories, filenames in base.path.walk(on_error=self._ignore_missing):
-                # A route such as {month}/video belongs to the route, not also to {month}.
-                directories[:] = [name for name in directories if folder / name not in locations]
+        plan = None
+        for layout in self.layouts:
+            plan = layout.discover(plan)
+        if plan is None:
+            return
+        for slot, (root_bytes, base_bytes) in enumerate(library.scan_roots(plan)):
+            root = conversions.path(root_bytes)
+            base = conversions.path(base_bytes)
+            LocalStorage.check_path(root=root, path=base)
+            for directory, children, filenames in base.walk(on_error=self._ignore_missing):
+                relative, excluded = library.scan_directory(
+                    plan, slot, conversions.directory_parts(directory)
+                )
+                relative_dir = conversions.path(relative)
+                if excluded:
+                    blocked = {name.decode("utf-8", "surrogatepass") for name in excluded}
+                    children[:] = [name for name in children if name not in blocked]
                 for filename in filenames:
                     if filename.startswith(".photo-keeper"):
                         continue
-                    file = folder / filename
+                    file = directory / filename
                     if not file.is_symlink() and file.is_file():
-                        yield LocalFile(layout=layout, folder=base, path=file)
+                        yield LocalFile(
+                            root=root,
+                            path=file,
+                            relative=relative_dir / filename,
+                            plan=plan,
+                            slot=slot,
+                        )
                 if not self.recursive:
                     break
 
     def snapshot(self) -> Iterator[RemoteFile]:
         storage = LocalStorage()
         for item in self.files():
-            LocalStorage.check_path(root=item.layout.root, path=item.path)
+            LocalStorage.check_path(root=item.root, path=item.path)
             yield RemoteFile(
                 path=item.relative,
                 size=item.path.stat().st_size,

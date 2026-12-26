@@ -5,10 +5,9 @@ import pytest
 
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
-from photo_keeper.layout import Folder, Layout
+from photo_keeper.layout import Layout
 from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.file_scanner import LocalFileScanner
-from photo_keeper.local.local_file import LocalFile
 from photo_keeper.local.sorted_copy import SortedCopy
 from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.remote.remote_file import RemoteFile
@@ -17,11 +16,16 @@ from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
 
 
-def test_relative__starts_at_the_matched_folder(tmp_path: Path) -> None:
+def test_destination__inherits_year_zero_and_falls_back_to_file_month(tmp_path: Path) -> None:
     layout = Layout(tmp_path / "{year}")
-    folder = Folder(tmp_path / "2024", year=2024)
-    item = LocalFile(layout=layout, folder=folder, path=folder.path / "trip/mountain.jpg")
-    assert item.relative == Path("trip/mountain.jpg")
+    raw = tmp_path / "0000/trip/mountain.jpg"
+    raw.parent.mkdir(parents=True)
+    raw.touch()
+    (item,) = LocalFileScanner(layouts=(layout,), recursive=True).files()
+    output = Layout(tmp_path / "archive/{year}/{month}")
+    assert item.destination(output=output, year=2025, month=6) == (
+        tmp_path / "archive/0000/06/trip/mountain.jpg"
+    )
 
 
 class TestLocalCleanup:
@@ -48,10 +52,41 @@ class TestLocalFileScanner:
         (tmp_path / "link.jpg").symlink_to(tmp_path / "cover.jpg")
         scanner = LocalFileScanner(layouts=(inbox, videos), recursive=True)
         files = list(scanner.files())
-        assert sorted((item.layout.path, item.relative) for item in files) == [
-            (tmp_path, Path("cover.jpg")),
-            (videos.path, Path("scene.mov")),
+        assert sorted((item.path, item.relative) for item in files) == [
+            (tmp_path / "cover.jpg", Path("cover.jpg")),
+            (videos.path / "scene.mov", Path("scene.mov")),
         ]
+
+    def test_files__relative_layout_with_a_nested_route(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        route = Path("nested/video")
+        route.mkdir(parents=True)
+        (route / "clip.mov").touch()
+        scanner = LocalFileScanner(layouts=(Layout(Path()), Layout(route)), recursive=True)
+        (item,) = scanner.files()
+        assert (item.root, item.relative, item.path) == (
+            Path("nested"),
+            Path("clip.mov"),
+            route / "clip.mov",
+        )
+
+    def test_files__no_sources(self) -> None:
+        assert list(LocalFileScanner(layouts=(), recursive=True).files()) == []
+
+    def test_files__last_matching_layout_supplies_the_date(self, tmp_path: Path) -> None:
+        dated = Layout(tmp_path / "{year}")
+        literal = Layout(tmp_path / "2024")
+        literal.path.mkdir()
+        (literal.path / "one.jpg").touch()
+        output = Layout(tmp_path / "archive/{year}")
+        for layouts, expected in (((dated, literal), "1999"), ((literal, dated), "2024")):
+            (item,) = LocalFileScanner(layouts=layouts, recursive=False).files()
+            assert item.root == layouts[-1].root
+            assert item.destination(output=output, year=1999, month=3) == (
+                tmp_path / "archive" / expected / "one.jpg"
+            )
 
     def test_snapshot__records_relative_path_size_and_checksum(self, tmp_path: Path) -> None:
         folder = tmp_path / "2024"
@@ -98,8 +133,10 @@ class TestLocalStepProcessor:
 
     def test__destination__routes_video_using_source_folder_date(self, tmp_path: Path) -> None:
         layout = Layout(tmp_path / "{year}/{month}")
-        folder = Folder(tmp_path / "2020/09", year=2020, month=9)
-        item = LocalFile(layout=layout, folder=folder, path=folder.path / "trip/clip.MOV")
+        raw = tmp_path / "2020/09/trip/clip.MOV"
+        raw.parent.mkdir(parents=True)
+        raw.touch()
+        (item,) = LocalFileScanner(layouts=(layout,), recursive=True).files()
         out = Layout(tmp_path / "archive/{year}/{month}")
         video = Layout(out.path / "video")
         step = StepConfig(

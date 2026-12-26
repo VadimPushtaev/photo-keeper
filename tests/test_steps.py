@@ -278,8 +278,8 @@ def test_path_template_ignores_noncalendar_folders_and_symlinks(tmp_path: Path) 
         (tmp_path / relative).mkdir(parents=True)
     (tmp_path / "2020").symlink_to(tmp_path / "2024")
     layout = Layout(tmp_path / "{year}/{month}")
-    assert {(folder.year, folder.month) for folder in layout.folders()} == {
-        (2024, 1),
-        (2025, 12),
-        (2026, 10),
+    assert set(layout.folder_paths()) == {
+        tmp_path / "2024/01",
+        tmp_path / "2025/12",
+        tmp_path / "2026/10",
     }

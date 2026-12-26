@@ -26,20 +26,20 @@ theorem matching_entry_propagates_error (parent field name : Name) (dates update
   simp [entryDates, h]
   rfl
 
-theorem complete_directory_appends_one_folder (fs : FileSystem) (root : Name)
+theorem complete_directory_appends_one_folder (fs : FileSystem) (root : List Name)
     (relative : List Name) (dates : Dates) (found : Array Folder)
-    (h : fs.kind (relative.foldl joinPart root) = pure .directory) :
+    (h : fs.kind (relative.foldl joinPart (joinParts root)) = pure .directory) :
     collectFolders fs root [] relative dates found =
-      pure (found.push ⟨relative.foldl joinPart root, dates.year, dates.month⟩) := by
+      pure (found.push ⟨root ++ relative, dates.year, dates.month⟩) := by
   simp [collectFolders, h]
 
-theorem complete_non_directory_is_skipped (fs : FileSystem) (root : Name)
+theorem complete_non_directory_is_skipped (fs : FileSystem) (root : List Name)
     (relative : List Name) (dates : Dates) (found : Array Folder) (kind : FileKind)
-    (hk : kind ≠ .directory) (h : fs.kind (relative.foldl joinPart root) = pure kind) :
+    (hk : kind ≠ .directory) (h : fs.kind (relative.foldl joinPart (joinParts root)) = pure kind) :
     collectFolders fs root [] relative dates found = pure found := by
   simp [collectFolders, h, hk]
 
-theorem parent_step_rejected_before_lookup (fs : FileSystem) (root : Name)
+theorem parent_step_rejected_before_lookup (fs : FileSystem) (root : List Name)
     (relative rest : List Name) (dates : Dates) (found : Array Folder)
     (h : fs.interrupt = pure ()) :
     collectFolders fs root (".." :: rest) relative dates found = throw WalkError.escape := by
