@@ -60,6 +60,17 @@ def test_discover__snapshot_keeps_folder_records_in_lean(tmp_path: Path) -> None
     assert library.registry.find_type("PhotoKeeper.Layout.Folder") is None
 
 
+def test_discover__can_extend_a_snapshot_on_another_thread(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    original = Layout(first).discover()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        extended = pool.submit(Layout(second).discover, original).result()
+    assert library.archive_directories(original) == [os.fsencode(first)]
+    assert library.archive_directories(extended) == [os.fsencode(first), os.fsencode(second)]
+
+
 def test_scan_directory__rejects_directory_from_another_root(tmp_path: Path) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()

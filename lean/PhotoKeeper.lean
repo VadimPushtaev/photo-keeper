@@ -31,8 +31,9 @@ private def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
 @[python "layout_discover"] def discover (l : Layout) (previous : Option Layout.ScanPlan) :
     IO (Layout.ScanPlan × Option LeanPy.Python.Py) := do
   let (rows, error) ← Layout.foldersPy l
-  let plan := previous.getD {}
-  return (plan.addFolders (Layout.joinParts l.root) rows, error)
+  let plan := (previous.getD {}).addFolders (Layout.joinParts l.root) rows
+  -- Python may retain this snapshot and use it on a different worker.
+  return (← Runtime.markMultiThreaded plan, error)
 
 end PhotoKeeper.Bindings
 
