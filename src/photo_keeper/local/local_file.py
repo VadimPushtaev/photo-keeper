@@ -19,6 +19,7 @@ class LocalFile:
     slot: int
 
     def destination(self, *, output: Layout, year: int, month: int) -> Path:
-        return output.file_destination(
-            plan=self.plan, slot=self.slot, year=year, month=month, relative=self.relative
+        directory = output.destination_directory(
+            plan=self.plan, slot=self.slot, year=year, month=month
         )
+        return directory / self.relative

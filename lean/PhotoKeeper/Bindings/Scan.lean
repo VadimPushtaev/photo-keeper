@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import LeanPy.Attr
 import LeanPy.Python
 import PhotoKeeper.Layout.Scan
@@ -18,15 +19,16 @@ private def scanFolder (plan : Layout.ScanPlan) (slot : Nat) : IO Folder :=
   | none => throw <| IO.userError "Unknown scan root"
 
 @[python "scan_directory"] def scanDirectory (plan : Layout.ScanPlan) (slot : Nat)
-    (parts : List (List Nat)) : IO (Python.Py × Array Python.Py) := do
-  let directory := parts.map fun p => ByteArray.mk (p.toArray.map Nat.toUInt8)
+    (components : String) : IO (Python.Py × Array Python.Py) := do
+  let parts : List (Array Nat) ← IO.ofExcept (Lean.Json.parse components >>= Lean.fromJson?)
+  let directory := parts.map fun p => ByteArray.mk (p.map Nat.toUInt8)
   let relative := (← scanFolder plan slot).relativeDirectory directory
   return (← Python.Py.ofBytes (joinParts relative),
           ← (plan.excluded directory).toArray.mapM Python.Py.ofBytes)
 
-@[python "layout_file_destination"] def file_destination (output : Layout) (plan : Layout.ScanPlan)
-    (slot : Nat) (year month : String) (relative : List Nat) : IO Python.Py := do
+@[python "layout_destination_directory"] def destination_directory (output : Layout) (plan : Layout.ScanPlan)
+    (slot : Nat) (year month : String) : IO Python.Py := do
   let parts := (← scanFolder plan slot).renderDestination output year.toInt! month.toInt!
-  Python.Py.ofBytes (joinPart (joinParts parts) ⟨relative.toArray.map Nat.toUInt8⟩)
+  Python.Py.ofBytes (joinParts parts)
 
 end PhotoKeeper.Bindings

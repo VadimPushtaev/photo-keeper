@@ -1,3 +1,4 @@
+import json
 from operator import index
 from pathlib import Path
 
@@ -14,8 +15,10 @@ def decimal(value: int) -> str:
     return str(index(value))
 
 
-def encode_path(path: Path) -> bytes:
-    return encode(str(path))
+def directory_parts(path: Path) -> str:
+    """Send all path components in a single native string argument."""
+    components: list[list[int]] = [list(encode(part)) for part in path.parts]
+    return json.dumps(components)
 
 
 def path_parts(path: Path) -> list[tuple[bytes, bytes]]:

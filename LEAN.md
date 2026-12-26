@@ -12,7 +12,7 @@ Keep a Python value type when callers rely on `pathlib.Path`, keyword arguments,
 
 Lean keeps each matched folder’s path components and captured calendar fields together. The [scan plan](lean/PhotoKeeper/Layout/Scan.lean) gives each directory one slot in discovery order. A later layout that matches the same directory takes over that slot. A nested root is excluded from its parent’s walk. Lean computes the relative directory and resolves each date field independently when rendering the destination.
 
-Python holds one opaque plan for a local scan. It walks the scheduled directories, applies Lean’s child exclusions to `Path.walk`, and supplies the file’s capture date or modification date. Archive lookup receives a list of paths once per planning pass. Individual folders and their captured dates stay inside Lean.
+Python holds one opaque plan for a local scan. It walks the scheduled directories, sends their path components as one JSON array of octet arrays per directory, and applies Lean’s child exclusions to `Path.walk`. For each file, Python supplies the capture or modification date and joins the relative filename to the directory rendered by Lean. Archive lookup receives a list of paths once per planning pass. Individual folders and their captured dates stay inside Lean.
 
 Lean runs template discovery using two [Python filesystem operations](src/photo_keeper/_layout_fs.py). They check a path with `lstat` and scan a directory descriptor opened with `O_NOFOLLOW`. Lean supplies the filename filter and decides when to descend. The bridge returns the original filesystem exception to the Python caller. Compiled Lean tests can supply a deterministic filesystem through the same [interface](lean/PhotoKeeper/Layout/Directory.lean).
 

@@ -25,7 +25,7 @@ class LocalFileScanner:
             LocalStorage.check_path(root=root, path=base)
             for directory, children, filenames in base.walk(on_error=self._ignore_missing):
                 relative, excluded = library.scan_directory(
-                    plan, slot, [conversions.encode(part) for part in directory.parts]
+                    plan, slot, conversions.directory_parts(directory)
                 )
                 relative_dir = conversions.path(relative)
                 if excluded:

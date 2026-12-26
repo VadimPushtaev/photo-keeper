@@ -46,8 +46,12 @@ def test_decimal__preserves_large_integer() -> None:
     assert conversions.decimal(-(10**30)) == "-1" + "0" * 30
 
 
-def test_encode_path__preserves_filesystem_bytes() -> None:
-    assert conversions.encode_path(Path("dir/x\udcff")) == b"dir/x\xed\xb3\xbf"
+def test_directory_parts__preserves_anchor_and_filesystem_bytes() -> None:
+    assert json.loads(conversions.directory_parts(Path("//dir/x\udcff"))) == [
+        list(b"//"),
+        list(b"dir"),
+        list(b"x\xed\xb3\xbf"),
+    ]
 
 
 def test_layout_args__retains_original_and_casefolded_components() -> None:

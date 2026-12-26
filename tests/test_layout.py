@@ -59,19 +59,13 @@ def test_discover__snapshot_keeps_folder_records_in_lean(tmp_path: Path) -> None
     assert library.registry.find_type("PhotoKeeper.Layout.Folder") is None
 
 
-def test_file_destination__uses_captured_month_and_preserves_relative_filename(
-    tmp_path: Path,
-) -> None:
+def test_destination_directory__uses_captured_month(tmp_path: Path) -> None:
     base = tmp_path / "{year}"
     (base / "07").mkdir(parents=True)
     source = Layout(base / "{month}", base=base)
     target = Layout(tmp_path / "out/{year}/{month}")
-    relative = Path("trip") / os.fsdecode(b"camera-\xff.jpg")
-    assert (
-        target.file_destination(
-            plan=source.discover(), slot=0, year=2025, month=12, relative=relative
-        )
-        == tmp_path / "out/2025/07" / relative
+    assert target.destination_directory(plan=source.discover(), slot=0, year=2025, month=12) == (
+        tmp_path / "out/2025/07"
     )
 
 

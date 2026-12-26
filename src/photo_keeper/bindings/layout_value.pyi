@@ -12,8 +12,8 @@ class LayoutValue:
     @property
     def fields(self) -> frozenset[str]: ...
     def render(self, year: int, month: int) -> Path: ...
-    def file_destination(
-        self, *, plan: ScanPlan, slot: int, year: int, month: int, relative: Path
+    def destination_directory(
+        self, *, plan: ScanPlan, slot: int, year: int, month: int
     ) -> Path: ...
 
 def discover_plan(

@@ -10,12 +10,11 @@ LayoutValue = library.value_class(
     inputs={
         "year": conversions.decimal,
         "month": conversions.decimal,
-        "relative": conversions.encode_path,
     },
     results={
         "root": conversions.path,
         "render": conversions.path,
-        "file_destination": conversions.path,
+        "destination_directory": conversions.path,
         "fields": frozenset,
     },
 )

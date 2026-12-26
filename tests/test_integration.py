@@ -192,14 +192,15 @@ def test_chain_organize_and_cleanup_with_a_real_local_rclone_remote(
     assert result.is_file()
 
 
+@pytest.mark.parametrize("subdir", ["trip", os.fsdecode("旅行".encode() + b"-\xff")])
 def test_run__nested_route_is_copied_once_with_folder_year_and_file_month(
-    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], subdir: str
 ) -> None:
     inbox, stage, archive = (tmp_path / name for name in ("inbox", "stage", "archive"))
     inbox.mkdir()
     archive.mkdir()
-    video = stage / "2019/video/trip/clip.mov"
-    photo = stage / "2019/trip/cover.jpg"
+    video = stage / "2019/video" / subdir / "clip.mov"
+    photo = stage / "2019" / subdir / "cover.jpg"
     for path in (video, photo):
         path.parent.mkdir(parents=True)
         path.write_bytes(path.name.encode())
@@ -216,5 +217,5 @@ def test_run__nested_route_is_copied_once_with_folder_year_and_file_month(
     assert main(["--config", str(config), "run", "camera"]) == 0
     assert "copied=2" in capfd.readouterr().out
     for original in (photo, video):
-        assert (archive / "2019/06/trip" / original.name).read_bytes() == original.read_bytes()
+        assert (archive / "2019/06" / subdir / original.name).read_bytes() == original.read_bytes()
     assert not (archive / "2019/06/video").exists()
