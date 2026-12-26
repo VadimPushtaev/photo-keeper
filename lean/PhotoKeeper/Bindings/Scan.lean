@@ -22,7 +22,8 @@ private def scanFolder (plan : Layout.ScanPlan) (slot : Nat) : IO Folder :=
     (components : String) : IO (Python.Py × Array Python.Py) := do
   let parts : List (Array Nat) ← IO.ofExcept (Lean.Json.parse components >>= Lean.fromJson?)
   let directory := parts.map fun p => ByteArray.mk (p.map Nat.toUInt8)
-  let relative := (← scanFolder plan slot).relativeDirectory directory
+  let some relative := (← scanFolder plan slot).relativeDirectory directory
+    | throw <| IO.userError "Directory is outside the selected scan root"
   return (← Python.Py.ofBytes (joinParts relative),
           ← (plan.excluded directory).toArray.mapM Python.Py.ofBytes)
 

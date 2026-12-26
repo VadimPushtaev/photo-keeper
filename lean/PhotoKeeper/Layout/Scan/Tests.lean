@@ -10,4 +10,7 @@ private def plan : ScanPlan := Id.run do
 
 example : plan.roots == #[(".".toUTF8, month), ("archive".toUTF8, video)] := by cbv
 example : plan.excluded month.parts == ["video".toUTF8] := by cbv
-example : video.relativeDirectory (video.parts ++ ["trip".toUTF8]) == ["trip".toUTF8] := by decide
+example : video.relativeDirectory (video.parts ++ ["trip".toUTF8]) == some ["trip".toUTF8] := by cbv
+
+example : video.relativeDirectory month.parts = none := by cbv
+example : (Folder.mk [] none none).relativeDirectory ["/", "archive"] = none := by cbv

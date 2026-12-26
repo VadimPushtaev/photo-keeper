@@ -24,7 +24,11 @@ theorem add_preserves_exclusion (plan : ScanPlan) (source : Name) (folder : Fold
         exact Or.inr h
       · simpa [ScanPlan.add, registered, last, ScanPlan.excluded, Std.HashMap.getD_insert, same] using h
 
-theorem relativeDirectory_append (folder : Folder) (below : List Name) :
-    folder.relativeDirectory (folder.parts ++ below) = below := List.drop_left
+theorem relativeDirectory_append (folder : Folder) (below : List Name)
+    (anchor : (folder.parts ++ below).head?.filter isAnchor = folder.parts.head?.filter isAnchor) :
+    folder.relativeDirectory (folder.parts ++ below) = some below := by
+  unfold Folder.relativeDirectory relativeParts
+  rw [anchor]
+  simp
 
 end PhotoKeeper.Layout

@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from photo_keeper.bindings import conversions
 from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
 from photo_keeper.json_value import JsonValue
@@ -57,6 +58,15 @@ def test_discover__snapshot_keeps_folder_records_in_lean(tmp_path: Path) -> None
     (tmp_path / "08").mkdir()
     assert library.archive_directories(listing) == [os.fsencode(tmp_path / "07")]
     assert library.registry.find_type("PhotoKeeper.Layout.Folder") is None
+
+
+def test_scan_directory__rejects_directory_from_another_root(tmp_path: Path) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    plan = Layout(second).discover(Layout(first).discover())
+    with pytest.raises(RuntimeError, match="outside the selected scan root"):
+        library.scan_directory(plan, 0, conversions.directory_parts(second))
 
 
 def test_destination_directory__uses_captured_month(tmp_path: Path) -> None:

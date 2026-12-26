@@ -29,9 +29,16 @@ theorem duplicate_replaces_owner (plan : ScanPlan) (source : Name) (slot : Nat) 
       next.exclusions = plan.exclusions := by
   simp [ScanPlan.add, h, Array.setIfInBounds, valid]
 
-theorem relative_directory_independent_of_root (a b : Folder) (below : List Name) :
-    a.relativeDirectory (a.parts ++ below) = b.relativeDirectory (b.parts ++ below) := by
-  simp [relativeDirectory_append]
+/-- The selected root and an accepted relative directory reconstruct the walked path. -/
+theorem relative_directory_reconstructs_path (folder : Folder) (directory below : List Name)
+    (h : folder.relativeDirectory directory = some below) :
+    folder.parts ++ below = directory := by
+  unfold Folder.relativeDirectory relativeParts at h
+  split at h
+  next ok =>
+    rw [← Option.some.inj h]
+    exact List.prefix_iff_eq_append.mp (List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp ok).2)
+  next => contradiction
 
 theorem folder_year_uses_fallback_month (parts : List Name) (y : Nat) (output : Layout)
     (year month : Int) :

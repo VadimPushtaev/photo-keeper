@@ -29,9 +29,9 @@ def ScanPlan.addFolders (plan : ScanPlan) (source : Name) (folders : Array Folde
 def ScanPlan.excluded (plan : ScanPlan) (directory : List Name) : List Name :=
   plan.exclusions.getD directory []
 
-/-- The walker supplies a directory beneath this matched root. -/
-def Folder.relativeDirectory (folder : Folder) (directory : List Name) : List Name :=
-  directory.drop folder.parts.length
+/-- Accept a directory only when it is relative to the selected walk root. -/
+def Folder.relativeDirectory (folder : Folder) (directory : List Name) : Option (List Name) :=
+  relativeParts directory folder.parts
 
 def Folder.renderDestination (folder : Folder) (output : Layout) (year month : Int) : List Name :=
   output.render (folder.year.map Int.ofNat |>.getD year) (folder.month.map Int.ofNat |>.getD month)
