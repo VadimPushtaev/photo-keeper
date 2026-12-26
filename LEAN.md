@@ -1,6 +1,6 @@
 # Using Lean in photo-keeper
 
-Python is the entry point for photo-keeper. When we migrate a component, its data and behavior move to small Lean modules. Python callers keep their existing imports, constructors, and methods. For example, callers can still use `from photo_keeper.layout import Layout` and iterate over `layout.folders()`.
+Python is the entry point for photo-keeper. When we migrate a component, its data and behavior move to small Lean modules. Keep the CLI stable. When all callers need only the result of an operation, keep the intermediate types in Lean. For example, Python imports `Layout` and calls `layout.folder_paths()` to list matching archive directories.
 
 ## Binding a Lean component to Python
 
@@ -10,7 +10,11 @@ The [build script](build.py) compiles the binding modules and bundles the Lean s
 
 Keep a Python value type when callers rely on `pathlib.Path`, keyword arguments, frozen dataclass equality, hashing, or pickling. Use `LeanLibrary.value_class` to generate a frozen dataclass from a Lean constructor. Exports in the same namespace whose first parameter has the constructor’s return type become Python methods. The library preserves keyword arguments and owns the thread-local handles. [layout_args](src/photo_keeper/bindings/conversions.py) defines the public constructor and converts its paths. The [Layout subclass](src/photo_keeper/layout.py) translates folder results and errors for Python callers. Filesystem names cross as UTF-8 bytes with `surrogatepass`. Years and months cross as decimal strings to preserve Python integer precision.
 
-`Layout.folders()` returns all matches in discovery order as a fresh Python list. Lean returns an array of `Folder` records. The library generates the public frozen dataclass from the Lean fields and their `none` defaults. Photo Keeper converts each path to `pathlib.Path`. Both backup and organize consume the complete result. Lean runs the traversal and imports two [Python filesystem operations](src/photo_keeper/_layout_fs.py) through lean.py. They check a path with `lstat` and scan a directory descriptor opened with `O_NOFOLLOW`. Lean supplies the filename filter and decides when to descend. The bridge returns the original filesystem exception to the Python caller. Compiled Lean tests can supply a deterministic filesystem through the same [interface](lean/PhotoKeeper/Layout/Directory.lean).
+Lean keeps each matched folder’s path components and captured calendar fields together. The [scan plan](lean/PhotoKeeper/Layout/Scan.lean) gives each directory one slot in discovery order. A later layout that matches the same directory takes over that slot. A nested root is excluded from its parent’s walk. Lean computes the relative directory and resolves each date field independently when rendering the destination.
+
+Python holds one opaque plan for a local scan. It walks the scheduled directories, applies Lean’s child exclusions to `Path.walk`, and supplies the file’s capture date or modification date. Archive lookup receives a list of paths once per planning pass. Individual folders and their captured dates stay inside Lean.
+
+Lean runs template discovery using two [Python filesystem operations](src/photo_keeper/_layout_fs.py). They check a path with `lstat` and scan a directory descriptor opened with `O_NOFOLLOW`. Lean supplies the filename filter and decides when to descend. The bridge returns the original filesystem exception to the Python caller. Compiled Lean tests can supply a deterministic filesystem through the same [interface](lean/PhotoKeeper/Layout/Directory.lean).
 
 ## Step configuration and remote listings
 
@@ -53,6 +57,6 @@ The [compiled folder tests](lean/PhotoKeeper/Layout/Folders/RuntimeTests.lean) e
 
 ## Checking the Python boundary
 
-Keep Python tests alongside the Lean checks. Import the built extension through its public API and exercise what Python callers observe. For example, the Lean overlap theorem covers every pair of Lean paths. [tests/test_layout.py](tests/test_layout.py) also checks that Python `Path` values containing unusual filenames survive conversion and that directory errors surface when `folders()` is called.
+Keep Python tests alongside the Lean checks. Import the built extension through its public API and exercise what Python callers observe. For example, the Lean overlap theorem covers every pair of Lean paths. [tests/test_layout.py](tests/test_layout.py) also checks that Python `Path` values containing unusual filenames survive conversion and that directory errors surface when `folder_paths()` is called.
 
 Include new proof and example modules in [LayoutChecks.lean](lean/LayoutChecks.lean). Run `lake build LayoutChecks` to check the proofs and examples, and `lake test` to execute the Lean runtime tests. `make test` runs both, rebuilds the extension, and runs pytest.

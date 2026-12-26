@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from photo_keeper.bindings.folder import Folder
+from photo_keeper._lean_runtime.library import ScanPlan
 
 @dataclass(frozen=True)
 class LayoutValue:
@@ -12,5 +12,10 @@ class LayoutValue:
     @property
     def fields(self) -> frozenset[str]: ...
     def render(self, year: int, month: int) -> Path: ...
+    def file_destination(
+        self, *, plan: ScanPlan, slot: int, year: int, month: int, relative: Path
+    ) -> Path: ...
 
-def folder_rows(layout: LayoutValue, /) -> tuple[list[Folder], str | BaseException | None]: ...
+def discover_plan(
+    layout: LayoutValue, previous: ScanPlan | None, /
+) -> tuple[ScanPlan, str | BaseException | None]: ...

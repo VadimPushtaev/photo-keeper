@@ -9,7 +9,7 @@ import pytest
 from photo_keeper.chain.run_result import RunResult
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
-from photo_keeper.layout import Folder, Layout
+from photo_keeper.layout import Layout
 from photo_keeper.remote.archive import RemoteArchive
 from photo_keeper.remote.archive_lookup import ArchiveLookup
 from photo_keeper.remote.cleanup import RemoteCleanup
@@ -24,7 +24,7 @@ class TestArchiveLookup:
         lookup = ArchiveLookup(Layout(tmp_path / "{year}"))
         (tmp_path / "2025").mkdir()
         assert lookup.root == tmp_path
-        assert lookup.folders == [Folder(tmp_path / "2024", year=2024)]
+        assert lookup.directories == [tmp_path / "2024"]
 
     def test_contains__caches_casefolded_filenames_per_directory(self, tmp_path: Path) -> None:
         lookup = ArchiveLookup(Layout(tmp_path))

@@ -1,8 +1,6 @@
 from operator import index
 from pathlib import Path
 
-from photo_keeper.bindings.library import library
-
 
 def encode(name: str) -> bytes:
     return name.encode("utf-8", "surrogatepass")
@@ -16,8 +14,8 @@ def decimal(value: int) -> str:
     return str(index(value))
 
 
-def folder_path(name: object) -> Path:
-    return path(library.path_bytes(name))
+def encode_path(path: Path) -> bytes:
+    return encode(str(path))
 
 
 def path_parts(path: Path) -> list[tuple[bytes, bytes]]:
