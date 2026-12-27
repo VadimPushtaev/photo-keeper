@@ -1,3 +1,5 @@
+import PhotoKeeper.Remote.Presence.Theorems
+import PhotoKeeper.Remote.Presence.Tests
 import PhotoKeeper.Layout.Template.Theorems
 import PhotoKeeper.Layout.Template.Tests
 import PhotoKeeper.Layout.Overlap.Theorems
