@@ -57,10 +57,20 @@ def withHost (action : Effects → Run Py) : IO Py := do
   let attempt ← (← import_ "photo_keeper.remote.effects").getAttr "attempt"
   Py.fromLeanCallable fun args => do
     let some host := args[0]? | throw (IO.userError "Missing remote I/O adapter")
-    match ← (action ⟨host, attempt⟩).run with
+    -- A signal can arrive while entering Python, before the host's attempt function runs.
+    let outcome ← try (action ⟨host, attempt⟩).run catch err =>
+      if let .userError text := err then
+        if let some detail := text.dropPrefix? "KeyboardInterrupt: " then
+          let interrupt ← (← import_ "builtins").getAttr "KeyboardInterrupt"
+          pure (.error (.fatal (← interrupt.call #[← Py.ofString detail.toString])))
+        else throw err
+      else throw err
+    match outcome with
     | .ok value => pure value
     | .error (.file ex) | .error (.os ex) | .error (.fatal ex) => pure ex
-    | .error (.message msg) => return ← (← (← import_ "photo_keeper.errors").getAttr "KeeperError").call #[← Py.ofString msg]
+    | .error (.message msg) =>
+      let exception ← (← import_ "photo_keeper.errors").getAttr "KeeperError"
+      exception.call #[← Py.ofString msg]
 
 def callable (action : Effects → Run Unit) : IO Py :=
   withHost fun e => do action e; Py.none ()

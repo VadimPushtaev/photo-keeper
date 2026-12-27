@@ -16,8 +16,10 @@ from photo_keeper.layout import Layout
 from photo_keeper.remote.archive_io import ArchiveIO
 from photo_keeper.remote.archive_lookup import ArchiveLookup
 from photo_keeper.remote.effects import attempt
+from photo_keeper.remote.run import run_remote
 from photo_keeper.remote.transfer_io import TransferIO
 from tests.fake_rclone import FakeRclone
+from tests.listing_helpers import listing
 
 
 class TestArchiveLookup:
@@ -219,3 +221,23 @@ def test_attempt__preserves_original_exception(error: BaseException, tag: int) -
 
 def test_attempt__success() -> None:
     assert attempt(str, 12) == (0, "12")
+
+
+def test_run_remote__interrupt_entering_host_callback(
+    remote: FakeRclone, copy_step: StepConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "photo_keeper.remote.effects.attempt", Mock(side_effect=KeyboardInterrupt("cancelled"))
+    )
+    entry = remote.add(path="a")
+    with pytest.raises(KeyboardInterrupt, match="cancelled"):
+        run_remote(
+            step=copy_step,
+            client=remote,
+            source="cloud:in",
+            result=RunResult(),
+            batch_size=1,
+            dry_run=True,
+            listing=listing(entry),
+        )
+    assert not remote.downloads
