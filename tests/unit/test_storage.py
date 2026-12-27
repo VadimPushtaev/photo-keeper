@@ -67,3 +67,21 @@ def test_run__publishes_empty_files_and_verifies_equal_sizes(tmp_path: Path) -> 
     assert (archive / "changed").read_bytes() == b"old"
     assert alternate.read_bytes() == b"new"
     assert not list(raw.iterdir())
+
+
+@pytest.mark.parametrize("filename", ["photo.", "..jpg", ".hidden", "a.b.jpg"])
+def test_run__reuses_alternate_with_the_host_pathlib_suffix(
+    tmp_path: Path, filename: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw, archive, command = local_chain(tmp_path)
+    source, preferred = raw / filename, archive / filename
+    source.write_bytes(b"new")
+    preferred.write_bytes(b"old")
+    digest = hashlib.sha256(b"new").hexdigest()
+    existing = preferred.with_name(f"{preferred.stem}--{digest}{preferred.suffix}")
+    existing.write_bytes(b"new")
+    assert main(command) == 0
+    assert "unchanged=1" in capsys.readouterr().out
+    assert preferred.read_bytes() == b"old"
+    assert existing.read_bytes() == b"new"
+    assert not source.exists()

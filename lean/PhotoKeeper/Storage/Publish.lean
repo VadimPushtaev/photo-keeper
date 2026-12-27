@@ -6,13 +6,10 @@ open LeanPy.Python
 
 abbrev ReadDigest := ByteArray → String → IO String
 
-/-- Split the last suffix using the POSIX pathlib spelling, including dotfile handling. -/
-def splitName (n : ByteArray) : ByteArray × ByteArray := Id.run do
-  let mut last := 0
-  for i in [:n.size] do
-    if n[i]! == 46 then last := i
-  if last == 0 || last + 1 == n.size then return (n, .empty)
-  return (n.extract 0 last, n.extract last n.size)
+/-- Use the running Python release's pathlib suffix rules for existing archive names. -/
+def suffixOf (n : ByteArray) : IO ByteArray := do
+  let path ← call "pathlib" "PurePosixPath" #[← pyPath n]
+  fromPath (← path.getAttr "suffix")
 
 /-- Truncate a UTF-8 name at a scalar boundary (filesystem surrogate escapes occupy three bytes). -/
 def truncateName (n : ByteArray) (limit : Nat) : ByteArray := Id.run do
@@ -24,7 +21,8 @@ def truncateName (n : ByteArray) (limit : Nat) : ByteArray := Id.run do
 
 def alternate (p : ByteArray) (digest : String) : IO ByteArray := do
   let n := name p
-  let (stem, suffix) := splitName n
+  let suffix ← suffixOf n
+  let stem := n.extract 0 (n.size - suffix.size)
   let ending := ("--" ++ digest).toUTF8 ++ suffix
   if stem.size + ending.size ≤ 255 then return join (parent p) (stem ++ ending)
   let tag := (← sha256 n).take 12
