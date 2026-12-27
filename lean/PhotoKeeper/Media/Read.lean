@@ -5,9 +5,9 @@ namespace PhotoKeeper.Media
 open LeanPy.Python
 
 private def date (text : String) : IO (Option (Int × Int)) := do
-  let prefix := (text.take 10).toString
-  if prefix.toUTF8.data.contains 0 then return none
-  let value := prefix.replace ":" "-"
+  let dateText := (text.take 10).toString
+  if dateText.toUTF8.data.contains 0 then return none
+  let value := dateText.replace ":" "-"
   let dateType ← (← import_ "datetime").getAttr "date"
   let parsed ← try dateType.callMethod "fromisoformat" #[← Py.ofString value] catch e =>
     if Storage.exceptionIs e "ValueError" then return none else throw e
