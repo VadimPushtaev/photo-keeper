@@ -110,6 +110,16 @@ class TestLocalFileScanner:
                 tmp_path / "archive" / expected / "one.jpg"
             )
 
+    def test__snapshot_rows__reads_content_when_consumed(self, tmp_path: Path) -> None:
+        file = tmp_path / "example.jpg"
+        file.write_bytes(b"first")
+        scanner = LocalFileScanner(layouts=(Layout(tmp_path),), recursive=False)
+        rows = scanner._snapshot_rows()
+        file.write_bytes(b"updated")
+        (row,) = rows
+        assert row["size"] == len(b"updated")
+        assert row["checksum"] == ["sha256", hashlib.sha256(b"updated").hexdigest()]
+
     def test_snapshot__records_relative_path_size_and_checksum(self, tmp_path: Path) -> None:
         folder = tmp_path / "2024"
         folder.mkdir()

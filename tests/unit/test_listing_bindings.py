@@ -1,8 +1,15 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 from photo_keeper.bindings.library import library
-from photo_keeper.bindings.listings import folded_name, listing_row, listing_stamp, snapshot
+from photo_keeper.bindings.listings import (
+    encoded_chunks,
+    folded_name,
+    listing_row,
+    listing_stamp,
+    snapshot,
+)
 from photo_keeper.bindings.rclone_rows import candidate
 from tests.listing_helpers import contains
 
@@ -30,6 +37,13 @@ def test_listing_row__encodes_local_snapshot() -> None:
         "modified": None,
         "checksum": ["sha256", "abc"],
     }
+
+
+def test_encoded_chunks__splits_input_and_preserves_every_row_in_order() -> None:
+    chunks = encoded_chunks({"size": size} for size in range(1000))
+    assert len(chunks) > 1
+    assert [row["size"] for chunk in chunks for row in json.loads(chunk)] == list(range(1000))
+    assert encoded_chunks([]) == []
 
 
 def test_snapshot__does_not_retain_mutable_input() -> None:

@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from photo_keeper._lean_runtime.library import Listing
+    from photo_keeper.json_value import JsonValue
     from photo_keeper.layout import Layout
 
 from photo_keeper.bindings import conversions
@@ -54,19 +55,18 @@ class LocalFileScanner:
                     break
 
     def snapshot(self) -> Listing:
+        return snapshot(self._snapshot_rows())
+
+    def _snapshot_rows(self) -> Iterator[dict[str, JsonValue]]:
         storage = LocalStorage()
-        rows = []
         for item in self.files():
             LocalStorage.check_path(root=item.root, path=item.path)
-            rows.append(
-                listing_row(
-                    path=item.relative,
-                    size=item.path.stat().st_size,
-                    modified=None,
-                    checksum=("sha256", storage.digest(path=item.path, kind="sha256")),
-                )
+            yield listing_row(
+                path=item.relative,
+                size=item.path.stat().st_size,
+                modified=None,
+                checksum=("sha256", storage.digest(path=item.path, kind="sha256")),
             )
-        return snapshot(rows)
 
     @staticmethod
     def _ignore_missing(exc: OSError) -> None:

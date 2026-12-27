@@ -42,12 +42,12 @@ def parse (raw : Candidate) : Except String Listed := do
   let some hashes := raw.hashes | throw s!"rclone returned invalid hashes for {raw.label}."
   return ⟨⟨path, size, raw.modified.filter (·.year != 1), checksum hashes⟩, raw.folded⟩
 
-def read (rows : Array (Option Candidate)) (atRoot : Bool) : Except ByteArray Listing := do
-  let parsed ← rows.mapM fun row => do
-    let some r := row | throw "rclone returned an invalid file listing.".toUTF8
-    let entry ← (parse r).mapError String.toUTF8
+def read (chunks : List String) (atRoot : Bool) : Except ByteArray Listing := do
+  let parsed ← (decodeChunks chunks fun (row : Option Candidate) => do
+    let some r := row | throw "rclone returned an invalid file listing."
+    let entry ← parse r
     let first : ByteArray := ⟨r.firstFold.map Nat.toUInt8⟩
-    return (entry, first == ".photo-keeper-cleanup".toUTF8)
+    return (entry, first == ".photo-keeper-cleanup".toUTF8)).mapError String.toUTF8
   let mut seen : Std.HashSet ByteArray := {}
   let mut files := #[]
   for (r, reserved) in parsed do

@@ -6,8 +6,8 @@ import PhotoKeeper.Remote.Listing
 namespace PhotoKeeper.Bindings
 open LeanPy Remote
 
-@[python "remote_listing"] def remoteListing (rows : String) : IO Listing := do
-  Runtime.markMultiThreaded (← IO.ofExcept (Listing.read rows))
+@[python "remote_listing"] def remoteListing (chunks : List String) : IO Listing := do
+  Runtime.markMultiThreaded (← IO.ofExcept (Listing.read chunks))
 
 @[python "upstream_index"] def upstreamIndex (snapshots : List Listing) : IO Presence :=
   Runtime.markMultiThreaded (Listing.presence snapshots)
@@ -29,10 +29,9 @@ open LeanPy Remote
 @[python "remote_cleanup"] def remoteCleanup (plan : Plan) (l : Listing) (p : Presence) (dry : Bool) : IO Python.Py :=
   RemoteIO.callable fun e => RemoteIO.cleanup e plan l p dry
 
-@[python "rclone_listing"] def rcloneListing (rows : String) (atRoot : Bool) :
+@[python "rclone_listing"] def rcloneListing (chunks : List String) (atRoot : Bool) :
     IO (Option Listing × Option Python.Py) := do
-  let candidates ← IO.ofExcept (Lean.Json.parse rows >>= Lean.fromJson?)
-  match RcloneListing.read candidates atRoot with
+  match RcloneListing.read chunks atRoot with
   | .ok l => return (some (← Runtime.markMultiThreaded l), none)
   | .error msg => Python.init (); return (none, some (← Python.Py.ofBytes msg))
 

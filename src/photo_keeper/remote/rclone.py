@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 import subprocess
 
 from photo_keeper.bindings.library import library
+from photo_keeper.bindings.listings import encoded_chunks
 from photo_keeper.bindings.rclone_rows import candidate
 from photo_keeper.errors import KeeperError
 
@@ -66,10 +67,9 @@ class Rclone:
             raise KeeperError("rclone returned invalid listing JSON.") from exc
         if not isinstance(items, list):
             raise KeeperError("rclone returned an invalid file listing.")
-        rows = [candidate(item) for item in items]
-        listing, error = library.rclone_listing(
-            json.dumps(rows), source.partition(":")[2] in {"", "/"}
-        )
+        chunks = encoded_chunks(candidate(item) for item in items)
+        del output, items  # Release the raw listing before Lean allocates its snapshot.
+        listing, error = library.rclone_listing(chunks, source.partition(":")[2] in {"", "/"})
         if error is not None:
             raise KeeperError(error.decode("utf-8", "surrogatepass"))
         if listing is None:

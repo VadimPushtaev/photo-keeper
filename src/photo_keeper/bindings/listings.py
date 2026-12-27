@@ -1,6 +1,7 @@
 import json
 from collections.abc import Iterable
 from datetime import datetime
+from itertools import batched
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -40,6 +41,9 @@ def listing_row(
     }
 
 
+def encoded_chunks(rows: Iterable[dict[str, JsonValue] | None]) -> list[str]:
+    return [json.dumps(chunk) for chunk in batched(rows, 256)]
+
+
 def snapshot(rows: Iterable[dict[str, JsonValue]]) -> "Listing":
-    batch: list[dict[str, JsonValue]] = list(rows)
-    return library.remote_listing(json.dumps(batch))
+    return library.remote_listing(encoded_chunks(rows))

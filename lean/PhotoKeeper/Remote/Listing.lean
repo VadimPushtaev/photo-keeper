@@ -26,9 +26,20 @@ structure Input where
   checksum : Option Checksum
   deriving Lean.FromJson
 
-def Listing.read (text : String) : Except String Listing := do
-  let rows : Array Input ← Lean.Json.parse text >>= Lean.fromJson?
-  return ⟨rows.map fun r => ⟨⟨⟨r.path.map Nat.toUInt8⟩, r.size, r.modified, r.checksum⟩, r.folded⟩⟩
+/-- Discard each intermediate JSON tree before decoding the next part of the listing. -/
+def decodeChunks [Lean.FromJson α] (chunks : List String) (decode : α → Except String β) :
+    Except String (Array β) := do
+  let mut result := #[]
+  for chunk in chunks do
+    let rows : Array α ← Lean.Json.parse chunk >>= Lean.fromJson?
+    for row in rows do
+      result := result.push (← decode row)
+  return result
+
+def Listing.read (chunks : List String) : Except String Listing := do
+  let rows ← decodeChunks chunks fun (r : Input) =>
+    pure (⟨⟨⟨r.path.map Nat.toUInt8⟩, r.size, r.modified, r.checksum⟩, r.folded⟩ : Listed)
+  return ⟨rows⟩
 
 def Listing.presence (listings : List Listing) : Presence :=
   listings.foldr (fun l p => l.rows.foldr (fun r p => p.prepend r.folded r.size r.checksum) p) {}
