@@ -82,10 +82,11 @@ def checkPath (root path : ByteArray) : IO Unit := do
     current := join current component
     if ← isLink current then throw (pathError ("Refusing destination symlink: ".toUTF8 ++ current))
 
-def size (p : ByteArray) : IO (Option Int) := do
+def size (p : ByteArray) (skipNonRegular := false) : IO (Option Int) := do
   let info ← try call "os" "lstat" #[← pyPath p] catch e =>
     if exceptionIs e "FileNotFoundError" then return none else throw e
   if !(← (← call "stat" "S_ISREG" #[← info.getAttr "st_mode"]).toBool) then
+    if skipNonRegular then return none
     throw (pathError ("Destination is not a regular file: ".toUTF8 ++ p))
   return some (← (← info.getAttr "st_size").toInt)
 

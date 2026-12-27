@@ -23,9 +23,10 @@ def ArchiveIO.open (client : App.Client) (layout : Layout) (mode : Dating) : IO 
     ← IO.mkRef {}⟩
 
 private def blockedPath (err : IO.Error) : Bool :=
+  let raw := Storage.errorBytes err
+  let starts (label : String) := raw.extract 0 label.toUTF8.size == label.toUTF8
   Storage.exceptionIs err "FileNotFoundError" || Storage.exceptionIs err "NotADirectoryError" ||
-    (toString err).startsWith "Refusing destination symlink:" ||
-    (toString err).startsWith "Destination path escapes the configured root."
+    starts "Refusing destination symlink:" || starts "Destination path escapes the configured root."
 
 private def ArchiveIO.hasName (a : ArchiveIO) (path : ByteArray) : IO Bool := do
   let dir := Storage.parent path
@@ -63,7 +64,7 @@ def ArchiveIO.find (a : ArchiveIO) (r : Listed) : IO (Option ByteArray) := do
         if ← a.hasName candidate then
           let size ← try
             Storage.checkPath a.root candidate
-            Storage.size candidate
+            Storage.size candidate (skipNonRegular := true)
           catch e => if blockedPath e then pure none else throw e
           if size == some r.size && (← digest a.client candidate sum.1) == sum.2 then
             if (← a.target r (some candidate)) == preferred then return some candidate
