@@ -1,0 +1,29 @@
+import PhotoKeeper.Media.Tags
+import PhotoKeeper.Storage.Host
+
+namespace PhotoKeeper.Media
+open LeanPy.Python
+
+private def date (text : String) : IO (Option (Int × Int)) := do
+  let value := (text.take 10).toString.replace ":" "-"
+  let dateType ← (← import_ "datetime").getAttr "date"
+  let parsed ← try dateType.callMethod "fromisoformat" #[← Py.ofString value] catch e =>
+    if Storage.exceptionIs e "ValueError" then return none else throw e
+  return some (← (← parsed.getAttr "year").toInt, ← (← parsed.getAttr "month").toInt)
+
+def read (path : ByteArray) : IO Info := do
+  let options := ["exiftool", "-j"] ++ captureTags.map ("-" ++ ·) ++ ["-EXIF:Make", "-EXIF:Model"]
+  let argv ← options.toArray.mapM Py.ofString
+  let result ← try
+    Storage.callKw "subprocess" "run" #[← Py.ofList (argv.push (← Storage.pyPath path))]
+      #[("capture_output", ← Py.ofBool true), ("text", ← Py.ofBool true), ("check", ← Py.ofBool false)]
+  catch e =>
+    if !Storage.exceptionIs e "FileNotFoundError" then throw e
+    throw <| IO.userError "ExifTool is required for capture dates. Install libimage-exiftool-perl."
+  let status ← (← result.getAttr "returncode").toInt
+  let raw ← (← result.getAttr "stdout").toString'
+  let some tags := metadataRecord status raw |
+    throw <| IO.userError s!"ExifTool could not inspect {Storage.pathText (Storage.name path)}."
+  return ⟨← (candidateDates tags).findSomeM? date, hasCamera tags⟩
+
+end PhotoKeeper.Media
