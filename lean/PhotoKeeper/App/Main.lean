@@ -12,7 +12,7 @@ def execute (args : Arguments) : IO Nat := do
       Remote.Transport.configure {}
       return 0
   let cfg ← try Config.load args.config catch err =>
-    if interrupted err then throw err
+    unless Config.isInvalid err do throw err
     report err
     return 2
   match args.command with
