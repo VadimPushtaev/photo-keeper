@@ -1,9 +1,12 @@
+import hashlib
+import json
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper.cli import main
+from photo_keeper.errors import KeeperError
 from tests.fake_rclone import FakeRclone
 
 
@@ -66,3 +69,82 @@ def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
         "lsjson", "--files-only", "--hash", "--recursive", "--", "cloud:camera"
     )
     assert list(archive.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("upstream_size", "hashes", "deletable"),
+    [(-1, {}, 0), (3, {}, 0), (4, {}, 1), (3, {"sha256": "0" * 64}, 1)],
+    ids=["unknown-size", "unknown-content", "different-size", "different-content"],
+)
+def test_run__preview_retains_a_verified_copy_when_upstream_evidence_is_incomplete(  # noqa: PLR0913 -- CLI fixture and three table columns.
+    *,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    upstream_size: int,
+    hashes: dict[str, str],
+    deletable: int,
+) -> None:
+    first, archive = tmp_path / "first", tmp_path / "archive"
+    first.mkdir()
+    archive.mkdir()
+    (archive / "image").write_bytes(b"img")
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:first" }\n'
+        f'to = "{first}"\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    command = Mock(
+        side_effect=[
+            json.dumps([{"Path": "earlier", "Size": upstream_size, "Hashes": hashes}]),
+            json.dumps(
+                [
+                    {
+                        "Path": "image",
+                        "Size": 3,
+                        "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()},
+                    }
+                ]
+            ),
+        ]
+    )
+    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    assert main(["--config", str(config), "run", "camera", "--dry-run"]) == 0
+    assert f"source_delete_planned={deletable}" in capfd.readouterr().out
+    assert [call.args[0] for call in command.call_args_list] == ["lsjson", "lsjson"]
+    assert (archive / "image").read_bytes() == b"img"
+
+
+def test_run__failed_delete_stops_before_next_verified_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    names = [f"image-{i:02}" for i in range(17)]
+    for name in names:
+        (archive / name).write_bytes(b"img")
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    rows = json.dumps(
+        [
+            {"Path": name, "Size": 3, "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()}}
+            for name in names
+        ]
+    )
+    command = Mock(side_effect=[rows, rows, KeeperError("delete failed")])
+    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    summary = capfd.readouterr().out
+    assert "unchanged=17" in summary
+    assert "source_deleted=0" in summary
+    assert "failed=1" in summary
+    assert [call.args[0] for call in command.call_args_list] == ["lsjson", "lsjson", "delete"]
+    assert command.call_args.kwargs["input_text"].splitlines() == names[:16]
+    assert all((archive / name).read_bytes() == b"img" for name in names)
