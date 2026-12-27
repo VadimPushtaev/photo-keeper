@@ -182,3 +182,33 @@ def test_run__malformed_provider_checksum_cannot_publish_or_delete(
     assert "failed=1" in summary
     assert calls == ["lsjson", "copy", "hashsum", "lsjson"]
     assert list(archive.iterdir()) == []
+
+
+def test_run__undated_filename_with_undecodable_byte_only_fails_that_file(
+    tmp_path: Path,
+    remote: FakeRclone,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr("photo_keeper.command_line.Rclone", Mock(return_value=remote))
+    undated = remote.add(path="trip/\udcff.jpg", modified=None)
+    good = remote.add(path="ok.jpg", data=b"image")
+    archive = tmp_path / "out"
+    archive.mkdir()
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}/{{year}}"\ndate_source = "modified"\ndelete_source = true\n'
+    )
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    summary = capfd.readouterr().out
+    assert "copied=1" in summary
+    assert "source_deleted=1" in summary
+    assert "failed=2" in summary
+    assert "No usable date" in caplog.text
+    assert str(undated.path) in caplog.text
+    assert remote.removed == [good.path]
+    assert remote.entries == [undated]
+    assert (archive / "2025/ok.jpg").read_bytes() == b"image"
