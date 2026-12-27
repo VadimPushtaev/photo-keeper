@@ -2,6 +2,8 @@
 """A scripted transport for CLI tests. Each process consumes one expected operation."""
 
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 
@@ -27,6 +29,10 @@ for name, data in step.get("writes", {}).items():
     target = Path(args[-1]) / name
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data.encode())
+for name, destination in step.get("links", {}).items():
+    (Path(args[-1]) / name).symlink_to(destination)
+if step.get("interrupt_parent"):
+    os.kill(os.getppid(), signal.SIGINT)
 sys.stdout.write(step.get("stdout", ""))
 sys.stderr.write(step.get("stderr", ""))
 sys.exit(step.get("status", 0))

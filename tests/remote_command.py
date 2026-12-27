@@ -20,3 +20,10 @@ def remote_config(
         f'from = {{rclone = {json.dumps(source)}}}\nto = "{root / template}"\n' + options
     )
     return config, root
+
+
+def capture_tags(directory: Path, tags: dict[str, dict[str, str]]) -> None:
+    executable = directory / "exiftool"
+    executable.write_bytes((Path(__file__).parent / "tools/exiftool").read_bytes())
+    executable.chmod(0o700)
+    (directory / "tags.json").write_text(json.dumps(tags))
