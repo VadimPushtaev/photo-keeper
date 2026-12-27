@@ -22,7 +22,7 @@ The plan starts with the existing toolchain. Python declares zero third-party ru
 | Compute content digests | Keep the current `hashlib` primitives and rclone’s provider-specific `hashsum` available. Lean can choose the algorithm and own Dropbox block handling. A maintained Lean binding to OpenSSL’s libcrypto is one hypothetical way to remove that adapter. [Local digests](src/photo_keeper/storage/local_storage.py) · [Provider digests](src/photo_keeper/storage/remote_checksum_storage.py) |
 | Lock and publish files | Test Lean’s `IO.FS.Handle.tryLock` against a lock held by the old Python release. Check no-follow opens, hard-link publication and fsync separately. The existing `os` and `fcntl` calls can supply individual operations if a gap is demonstrated. [Run locks](src/photo_keeper/locking/run_locks.py) · [Publisher](src/photo_keeper/storage/file_publisher.py) |
 
-If an acceptance fixture exposes a gap, name the specific candidate, the operation it would replace and whether it adds a build dependency, bundled code in the wheel or a new installation requirement on the cron host. The approval policy for such additions is still open.
+Use the existing toolchain wherever it meets the requirements. The implementation may add and install any dependency the migration needs. For each addition, document which operation needs it and whether it is used only at build time, bundled in the wheel, or installed separately on the cron host. Verify the resulting wheel in the clean-install test.
 
 ## What previous migrations taught us
 
