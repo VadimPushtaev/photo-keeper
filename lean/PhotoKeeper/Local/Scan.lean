@@ -30,10 +30,13 @@ def scan [Inhabited α] (sources : List Layout) (recursive : Bool)
   let mut plan : Layout.ScanPlan := {}
   for source in sources do
     plan := plan.addFolders (Layout.joinParts source.root) (← Storage.folders source)
+  let visitCurrent := fun (state : α) (f : File) => do
+    let mode ← Storage.lstatMode f.raw
+    if ← (← Storage.call "stat" "S_ISREG" #[mode]).toBool then visit state f else pure state
   let mut state := init
   for (root, folder) in plan.roots do
     Storage.checkPath root (Layout.joinParts folder.parts)
-    state ← walk (fun dir => scanBatch plan folder root dir recursive) visit [⟨folder.parts, []⟩] state
+    state ← walk (fun dir => scanBatch plan folder root dir recursive) visitCurrent [⟨folder.parts, []⟩] state
   return state
 
 def snapshot (sources : List Layout) (recursive : Bool) : IO Remote.Listing := do

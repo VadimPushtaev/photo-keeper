@@ -15,8 +15,11 @@ def entries (path : ByteArray) (pattern : String := "") : IO (Array Entry) := do
   let rows : Array (String × (String × Nat)) ← IO.ofExcept (Lean.Json.parse json >>= Lean.fromJson?)
   return rows.map fun (hex, kind, number) => ⟨fromHex hex, kind, number⟩
 
+def lstatMode (p : ByteArray) : IO Py := do
+  call "photo_keeper._directory_io" "lstat_mode" #[← pyPath p]
+
 private def fileKind (p : ByteArray) : IO Layout.FileKind := do
-  let mode ← call "photo_keeper._directory_io" "lstat_mode" #[← pyPath p]
+  let mode ← lstatMode p
   if ← (← call "stat" "S_ISLNK" #[mode]).toBool then return .symlink
   if ← (← call "stat" "S_ISDIR" #[mode]).toBool then return .directory
   return .other
