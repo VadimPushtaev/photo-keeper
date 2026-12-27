@@ -21,7 +21,8 @@ private def fileDate (stat : Py) : IO (Int × Int) := do
   return (← (← stamp.getAttr "year").toInt, ← (← stamp.getAttr "month").toInt)
 
 private def destination (step : App.Step) (f : File) (stat : Py) : IO (ByteArray × ByteArray) := do
-  let extension := (Storage.pathText (Storage.splitName (Storage.name f.raw)).2).toLower
+  let suffix ← Storage.pyPath (Storage.splitName (Storage.name f.raw)).2
+  let extension := Storage.pathText (← Storage.fromPath (← suffix.callMethod "lower" #[]))
   let needDate := inspectDate step
   let info ← if inspectCamera extension step.routes || needDate then Media.read f.raw else pure {}
   let (year, month) ← if needDate then info.capture.elim (fileDate stat) pure else fileDate stat
