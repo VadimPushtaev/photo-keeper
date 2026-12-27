@@ -25,11 +25,4 @@ def windowError (window : Option (ModifiedWindow HostTime)) : Option String := d
     return "window modified_from must precede modified_before."
   none
 
-def selectIndices (window : Option (ModifiedWindow HostTime)) (stamps : List (Option HostTime)) :
-    Option (Option (List Nat) × Nat) := do
-  match ← StepConfig.selectRemoteFiles window compareHostTime
-      (fun row => row.1.map listingTime) stamps.zipIdx with
-  | .all => return (none, 0)
-  | .filtered rows missing => return (some (rows.map Prod.snd), missing)
-
 end PhotoKeeper.Bindings

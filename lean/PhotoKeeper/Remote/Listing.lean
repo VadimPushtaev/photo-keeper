@@ -33,11 +33,13 @@ def Listing.read (text : String) : Except String Listing := do
 def Listing.presence (listings : List Listing) : Presence :=
   listings.foldl (fun p l => l.rows.foldl (fun p r => p.add r.folded r.size r.checksum) p) {}
 
+def Listed.timestamp (r : Listed) := r.modified.map fun s => Bindings.listingTime s.time
+
 def Listing.select (l : Listing) (window : Option (ModifiedWindow Bindings.HostTime)) :
     Option (Array Listed × Nat) := do
   if let some w := window then
     let (kept, missing) ← w.select Bindings.compareHostTime
-      (fun r : Listed => r.modified.map fun s => Bindings.listingTime s.time) l.rows.toList
+      Listed.timestamp l.rows.toList
     return (kept.toArray, missing)
   return (l.rows, 0)
 

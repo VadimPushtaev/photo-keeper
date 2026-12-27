@@ -25,12 +25,6 @@ structure StepOptions where
 @[python "step_outputs"] def output_slots (s : StepOptions) : List (Option Nat) :=
   StepConfig.outputLayouts none ((List.range s.routeCount).map fun i => ((), some i))
 
-/-- Absent indices mean reuse the full listing. An absent result means incomparable timestamps. -/
-@[python "step_select_remote_files"] def select_rows (s : StepOptions) (stamps : String) :
-    IO (Option (Option (List Nat) × Nat)) := do
-  let rows ← IO.ofExcept (Lean.Json.parse stamps >>= Lean.fromJson?)
-  return selectIndices s.window rows
-
 @[python "step_defaults"] def stepDefaults (_ : Unit) : Bool × String × Bool :=
   let step : StepConfig Unit Unit := { kind := "copy", source := .inl "previous", destination := () }
   (step.recursive, step.date_source, step.delete_source)
