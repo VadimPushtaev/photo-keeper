@@ -18,16 +18,13 @@ private def pending (a : Archive) (rows : Array Listed) (dryRun : Bool) : Run (A
   let mut pending := #[]
   for r in rows do
     try
-      if let some existing ← a.find r then
-        a.notify "unchanged" #[existing, ← Py.ofString (toString r.size)]
-      else if dryRun then
-        if a.mode == .captureMonth || a.mode == .captureYear then
-          a.notify "preview_capture" #[← Py.ofBytes r.path, ← Py.ofString (toString r.size),
-            ← Py.ofString (if a.mode == .captureMonth then "date" else "year")]
-        else
-          a.notify "preview_copy" #[← Py.ofBytes r.path, ← Py.ofString (toString r.size),
-            ← a.target r (← Py.none ())]
-      else pending := pending.push r
+      match planCopy a.mode (← a.find r) dryRun with
+      | .unchanged existing => a.notify "unchanged" #[existing, ← Py.ofString (toString r.size)]
+      | .previewCapture precision =>
+        a.notify "preview_capture" #[← Py.ofBytes r.path, ← Py.ofString (toString r.size), ← Py.ofString precision]
+      | .previewTarget =>
+        a.notify "preview_copy" #[← Py.ofBytes r.path, ← Py.ofString (toString r.size), ← a.target r (← Py.none ())]
+      | .download => pending := pending.push r
     catch err => a.notify "copy_error" #[← Py.ofBytes r.path, ← err.describe]
   return pending
 

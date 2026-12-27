@@ -13,6 +13,21 @@ def Plan.batchCount (p : Plan) (count : Nat) := (count + p.batchSize - 1) / p.ba
 def Plan.batch (p : Plan) (rows : Array α) (slot : Nat) :=
   rows.extract (slot * p.batchSize) ((slot + 1) * p.batchSize)
 
+inductive CopyAction (path : Type) where
+  | unchanged (existing : path)
+  | previewTarget
+  | previewCapture (precision : String)
+  | download
+  deriving DecidableEq, Repr
+
+def planCopy (mode : Dating) (existing : Option path) (dryRun : Bool) : CopyAction path :=
+  match existing, dryRun, mode with
+  | some file, _, _ => .unchanged file
+  | none, false, _ => .download
+  | none, true, .captureYear => .previewCapture "year"
+  | none, true, .captureMonth => .previewCapture "date"
+  | none, true, _ => .previewTarget
+
 inductive Admission (path : Type) where
   | keep
   | preview (verified : path)
