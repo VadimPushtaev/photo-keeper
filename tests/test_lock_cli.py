@@ -67,3 +67,75 @@ def test_run__exclusive_destination_lock_and_no_follow(tmp_path: Path) -> None:
     result = subprocess.run(args, capture_output=True, text=True, check=False)  # noqa: S603
     assert result.returncode == 1
     assert victim.read_bytes() == b"leave intact"
+
+
+@pytest.mark.parametrize(
+    ("active_path", "mode", "dry", "allowed"),
+    [
+        ("other", "delete", False, True),
+        ("out", "publish", False, True),
+        ("in", "read", False, True),
+        ("out/child", "delete", False, False),
+        ("in", "publish", False, False),
+        ("out", True, True, True),
+        ("in", False, False, True),
+    ],
+)
+def test_run__access_compatibility(
+    *, tmp_path: Path, active_path: str, mode: str | bool, dry: bool, allowed: bool
+) -> None:
+    source, archive = tmp_path / "in", tmp_path / "out"
+    source.mkdir()
+    archive.mkdir()
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname="camera"\nenabled=true\n[[chains.steps]]\ntype="copy"\n'
+        f'from={{local="{source}"}}\nto="{archive}"\n'
+    )
+    registry = tmp_path / ".local/state/photo-keeper/locks"
+    registry.mkdir(parents=True)
+    record = registry / ".photo-keeper-run-older"
+    with record.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        json.dump(["older", [[str(tmp_path / active_path), mode]]], handle)
+        handle.flush()
+        args = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+        if dry:
+            args.append("--dry-run")
+        result = subprocess.run(args, capture_output=True, text=True, check=False)  # noqa: S603
+    assert result.returncode == (0 if allowed else 1)
+    if not allowed:
+        assert "overlapping path" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "{",
+        "{}",
+        "[1, []]",
+        '["phone", [123]]',
+        *[f'["phone", [["/in", {token}]]]' for token in ('"unknown"', '"true"', "1", "null")],
+    ],
+)
+def test_run__malformed_live_record_blocks_writes(tmp_path: Path, record: str) -> None:
+    source, archive = tmp_path / "in", tmp_path / "out"
+    source.mkdir()
+    archive.mkdir()
+    (source / "photo.jpg").write_bytes(b"pending")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[[chains]]\nname="camera"\nenabled=true\n[[chains.steps]]\ntype="copy"\n'
+        f'from={{local="{source}"}}\nto="{archive}"\n'
+    )
+    registry = tmp_path / ".local/state/photo-keeper/locks"
+    registry.mkdir(parents=True)
+    with (registry / ".photo-keeper-run-live").open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.write(record)
+        handle.flush()
+        cli = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+        result = subprocess.run(cli, capture_output=True, text=True, check=False)  # noqa: S603
+    assert result.returncode == 1
+    assert "active lock record" in result.stderr
+    assert not (archive / "photo.jpg").exists()

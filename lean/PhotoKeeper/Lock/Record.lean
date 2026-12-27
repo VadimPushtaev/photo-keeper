@@ -21,7 +21,8 @@ structure Record where
 
 private def get (seq : Py) (i : Nat) : IO Py := do seq.getItem (← Py.ofInt i)
 private def pair (seq : Py) : IO Bool := do
-  return (← seq.typeName) == "list" && (← seq.length) == 2
+  unless (← seq.typeName) == "list" do return false
+  return (← seq.length) == 2
 
 def readRecord (handle : Py) : IO Record := do
   let row ← try invoke "json" "load" #[handle] catch err =>
