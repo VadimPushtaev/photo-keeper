@@ -15,7 +15,7 @@ def capture (dates : Dates) (field name : Name) : Option Dates := do
          else { dates with month := value }
 
 structure Folder where
-  path : Name
+  parts : List Name
   year : Option Nat := none
   month : Option Nat := none
   deriving BEq
@@ -27,17 +27,17 @@ def entryDates (parent field : Name) (dates : Dates)
   else return some updated
 
 /-- Scan only as deep as the remaining template. Both recursive calls consume one component. -/
-def collectFolders (fs : FileSystem) (root : Name) :
+def collectFolders (fs : FileSystem) (root : List Name) :
     List Name → List Name → Dates → Array Folder → Disk (Array Folder)
   | [], relative, dates, found => do
-    let path := relative.foldl joinPart root
-    if (← fs.kind path) = .directory then return found.push ⟨path, dates.year, dates.month⟩
+    let path := relative.foldl joinPart (joinParts root)
+    if (← fs.kind path) = .directory then return found.push ⟨root ++ relative, dates.year, dates.month⟩
     return found
   | part :: rest, relative, dates, found => do
     fs.interrupt
-    let path := relative.foldl joinPart root
+    let path := relative.foldl joinPart (joinParts root)
     if fieldNames.contains part then
-      checkPath fs root relative
+      checkPath fs (joinParts root) relative
       let entries ← fs.entries path (Template.entryPattern part)
       entries.foldlM (init := found) fun result entry => do
         fs.interrupt
@@ -54,6 +54,6 @@ def folders (layout : Layout) (fs : FileSystem) : Disk (Array Folder) := do
   | anchor :: rest => if isAnchor anchor then checkPath fs anchor rest else checkPath fs "" root
   | [] => pure ()
   let some relative := relativeParts layout.parts root | throw .baseMismatch
-  collectFolders fs (joinParts root) relative [] {} #[]
+  collectFolders fs root relative [] {} #[]
 
 end PhotoKeeper.Layout

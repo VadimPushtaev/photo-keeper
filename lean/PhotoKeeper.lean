@@ -1,4 +1,5 @@
 import PhotoKeeper.Bindings.Paths
+import PhotoKeeper.Bindings.Scan
 import PhotoKeeper.Bindings.Step
 import LeanPy.Export
 import PhotoKeeper.PythonFS
@@ -17,7 +18,7 @@ open LeanPy
 @[python "layout_fields"] def fields (l : Layout) : List String :=
   l.fields.map String.fromUTF8!
 
-@[python "path_bytes"] def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
+private def pathBytes (path : ByteArray) : IO LeanPy.Python.Py := do
   LeanPy.Python.init ()
   LeanPy.Python.Py.ofBytes path
 
@@ -27,10 +28,12 @@ open LeanPy
 @[python "layout_render"] def render (l : Layout) (year month : String) : IO LeanPy.Python.Py :=
   pathBytes (Layout.joinParts (l.render year.toInt! month.toInt!))
 
-derive_python Layout.Folder
-
-@[python "layout_folders"] def folders (l : Layout) : IO (Array Layout.Folder × Option LeanPy.Python.Py) :=
-  Layout.foldersPy l
+@[python "layout_discover"] def discover (l : Layout) (previous : Option Layout.ScanPlan) :
+    IO (Layout.ScanPlan × Option LeanPy.Python.Py) := do
+  let (rows, error) ← Layout.foldersPy l
+  let plan := (previous.getD {}).addFolders (Layout.joinParts l.root) rows
+  -- Python may retain this snapshot and use it on a different worker.
+  return (← Runtime.markMultiThreaded plan, error)
 
 end PhotoKeeper.Bindings
 

@@ -50,8 +50,8 @@ class RemoteArchive:
             return target if unchanged else None
 
         kind, digest = entry.checksum
-        for folder in self.lookup.folders:
-            target = folder.path / entry.path
+        for directory in self.lookup.directories:
+            target = directory / entry.path
             for candidate in (target, self.publisher.alternate(target=target, digest=digest)):
                 if not self.lookup.contains(candidate):
                     continue

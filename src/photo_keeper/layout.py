@@ -1,31 +1,42 @@
+from __future__ import annotations
+
 import json
 import os
 from dataclasses import dataclass
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from photo_keeper._lean_runtime.exceptions import LeanPyCallbackError
 from photo_keeper.bindings import conversions
-from photo_keeper.bindings.folder import Folder
-from photo_keeper.bindings.layout_value import LayoutValue, folder_rows
+from photo_keeper.bindings.layout_value import LayoutValue, discover_plan
+from photo_keeper.bindings.library import library
 from photo_keeper.errors import KeeperError
-from photo_keeper.json_value import JsonValue
 
-__all__ = ["Folder", "Layout"]
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from photo_keeper._lean_runtime.library import ScanPlan
+    from photo_keeper.json_value import JsonValue
+
+__all__ = ["Layout"]
 _MAX_OCTET = 0xFF
 
 
 @dataclass(frozen=True)
 class Layout(LayoutValue):
-    def folders(self) -> list[Folder]:
+    def folder_paths(self) -> list[Path]:
+        return [conversions.path(raw) for raw in library.archive_directories(self.discover())]
+
+    def discover(self, previous: ScanPlan | None = None) -> ScanPlan:
+        """Add the matching directories to an opaque Lean scan plan."""
         try:
-            rows, error = folder_rows(self)
+            plan, error = discover_plan(self, previous)
         except LeanPyCallbackError as exc:
             # SIGINT can arrive as lean.py enters Python, before the filesystem callback runs.
             if exc.python_type == "KeyboardInterrupt":
                 raise KeyboardInterrupt(exc.python_message) from exc
             raise
         if error is None:
-            return rows
+            return plan
         if isinstance(error, BaseException):
             raise error
         raise self._folder_error(error)

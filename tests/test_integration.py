@@ -190,3 +190,32 @@ def test_chain_organize_and_cleanup_with_a_real_local_rclone_remote(
     assert main(args) == 0
     assert "source_deleted=0, raw_deleted=0" in capfd.readouterr().out
     assert result.is_file()
+
+
+@pytest.mark.parametrize("subdir", ["trip", os.fsdecode("旅行".encode() + b"-\xff")])
+def test_run__nested_route_is_copied_once_with_folder_year_and_file_month(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], subdir: str
+) -> None:
+    inbox, stage, archive = (tmp_path / name for name in ("inbox", "stage", "archive"))
+    inbox.mkdir()
+    archive.mkdir()
+    video = stage / "2019/video" / subdir / "clip.mov"
+    photo = stage / "2019" / subdir / "cover.jpg"
+    for path in (video, photo):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(path.name.encode())
+        os.utime(path, (1748779200, 1748779200))  # June 2025.
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "organize"\n'
+        f'from = {{ local = "{inbox}" }}\nto = "{stage}/{{year}}"\n'
+        'routes = { video = "video" }\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = "previous"\n'
+        f'to = "{archive}/{{year}}/{{month}}"\ndate_source = "modified"\n'
+    )
+    assert main(["--config", str(config), "run", "camera"]) == 0
+    assert "copied=2" in capfd.readouterr().out
+    for original in (photo, video):
+        assert (archive / "2019/06" / subdir / original.name).read_bytes() == original.read_bytes()
+    assert not (archive / "2019/06/video").exists()

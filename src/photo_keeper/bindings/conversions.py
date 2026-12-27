@@ -1,7 +1,6 @@
+import json
 from operator import index
 from pathlib import Path
-
-from photo_keeper.bindings.library import library
 
 
 def encode(name: str) -> bytes:
@@ -16,8 +15,10 @@ def decimal(value: int) -> str:
     return str(index(value))
 
 
-def folder_path(name: object) -> Path:
-    return path(library.path_bytes(name))
+def directory_parts(path: Path) -> str:
+    """Send all path components in a single native string argument."""
+    components: list[list[int]] = [list(encode(part)) for part in path.parts]
+    return json.dumps(components)
 
 
 def path_parts(path: Path) -> list[tuple[bytes, bytes]]:

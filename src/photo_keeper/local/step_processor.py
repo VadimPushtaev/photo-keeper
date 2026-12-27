@@ -37,7 +37,7 @@ class LocalStepProcessor:
         for item in scanner.files():
             try:
                 raw = item.path
-                LocalStorage.check_path(root=item.layout.root, path=raw)
+                LocalStorage.check_path(root=item.root, path=raw)
                 info = raw.stat()
                 output, preferred = self._destination(item=item, modified=info.st_mtime)
                 digest = self.storage.digest(path=raw, kind="sha256")
@@ -56,7 +56,7 @@ class LocalStepProcessor:
                     archive=preferred,
                     size=info.st_size,
                     digest=digest,
-                    raw_root=item.layout.root,
+                    raw_root=item.root,
                     archive_root=output.root,
                 )
                 if not unchanged:
@@ -96,9 +96,7 @@ class LocalStepProcessor:
             output = routes.get("png", output)
         elif inspect_camera and media is not None and not media.has_camera:
             output = routes["jpeg_without_camera"]
-        year = item.folder.year if item.folder.year is not None else stamp.year
-        month = item.folder.month if item.folder.month is not None else stamp.month
-        return output, output.render(year, month) / item.relative
+        return output, item.destination(output=output, year=stamp.year, month=stamp.month)
 
     def _copy_original(
         self, *, copy: SortedCopy, mtime_ns: int, publisher: FilePublisher

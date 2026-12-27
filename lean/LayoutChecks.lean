@@ -23,3 +23,5 @@ import PhotoKeeper.Paths.Plan.Theorems
 import PhotoKeeper.Paths.Plan.Tests
 import PhotoKeeper.Bindings.Paths.Theorems
 import PhotoKeeper.Bindings.Paths.Tests
+import PhotoKeeper.Layout.Scan.Theorems
+import PhotoKeeper.Layout.Scan.Tests

@@ -7,11 +7,15 @@ LayoutValue = library.value_class(
     "make_layout",
     prepare=conversions.layout_args,
     properties=("root", "fields"),
-    inputs={"year": conversions.decimal, "month": conversions.decimal},
+    inputs={
+        "year": conversions.decimal,
+        "month": conversions.decimal,
+    },
     results={
         "root": conversions.path,
         "render": conversions.path,
+        "destination_directory": conversions.path,
         "fields": frozenset,
     },
 )
-folder_rows = LayoutValue.folders
+discover_plan = LayoutValue.discover
