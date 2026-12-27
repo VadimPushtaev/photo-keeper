@@ -1,3 +1,13 @@
+import PhotoKeeper.Remote.Listing.Theorems
+import PhotoKeeper.Remote.Listing.Tests
+import PhotoKeeper.Remote.RcloneListing.Tests
+import PhotoKeeper.Remote.RcloneListing.Theorems
+import PhotoKeeper.Remote.Plan.Tests
+import PhotoKeeper.Remote.Plan.Theorems
+import PhotoKeeper.Remote.Archive.Tests
+import PhotoKeeper.Remote.Archive.Theorems
+import PhotoKeeper.Remote.Presence.Theorems
+import PhotoKeeper.Remote.Presence.Tests
 import PhotoKeeper.Layout.Template.Theorems
 import PhotoKeeper.Layout.Template.Tests
 import PhotoKeeper.Layout.Overlap.Theorems

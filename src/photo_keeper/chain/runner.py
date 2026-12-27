@@ -2,6 +2,7 @@ import logging
 from contextlib import ExitStack
 from pathlib import Path
 
+from photo_keeper.bindings.library import library
 from photo_keeper.chain.executed_step import ExecutedStep
 from photo_keeper.chain.run_result import RunResult
 from photo_keeper.config.chain_config import ChainConfig
@@ -11,9 +12,8 @@ from photo_keeper.layout import Layout
 from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.locking.run_locks import RunLocks
-from photo_keeper.remote.cleanup import RemoteCleanup
 from photo_keeper.remote.rclone import Rclone
-from photo_keeper.remote.step_processor import RemoteStepProcessor
+from photo_keeper.remote.run import run_remote
 from photo_keeper.storage.local_storage import LocalStorage
 
 logger = logging.getLogger(__name__)
@@ -70,10 +70,16 @@ class ChainRunner:
             step_client = self.client.with_request_limit(step.requests_per_second)
         run = ExecutedStep(step=step, source=source, client=step_client)
         if isinstance(source, str):
-            remote_processor = RemoteStepProcessor(
-                client=step_client, step=step, batch_size=self.batch_size
+            run.remote_files = step_client.list_files(source=source, recursive=step.recursive)
+            run_remote(
+                step=step,
+                client=step_client,
+                source=source,
+                result=result,
+                batch_size=self.batch_size,
+                dry_run=dry_run,
+                listing=run.remote_files,
             )
-            run.remote_files = remote_processor.run(source=source, result=result, dry_run=dry_run)
         else:
             local_processor = LocalStepProcessor(step=step)
             copies = local_processor.run(sources=source, dry_run=dry_run)
@@ -86,19 +92,18 @@ class ChainRunner:
         for run in runs:
             if run.step.delete_source:
                 before = result.failed
-                upstream = [
-                    entry for earlier in preceding for entry in earlier.snapshot(dry_run=dry_run)
-                ]
+                upstream = library.upstream_index(
+                    [earlier.snapshot(dry_run=dry_run) for earlier in preceding]
+                )
                 if isinstance(run.source, str):
-                    entries = run.snapshot(dry_run=dry_run)
-                    remote_cleanup = RemoteCleanup(
-                        client=run.client, step=run.step, batch_size=self.batch_size
-                    )
-                    remote_cleanup.run(
+                    run_remote(
+                        step=run.step,
+                        client=run.client,
                         source=run.source,
-                        entries=entries,
                         result=result,
+                        batch_size=self.batch_size,
                         dry_run=dry_run,
+                        listing=run.snapshot(dry_run=dry_run),
                         upstream=upstream,
                     )
                 elif run.local_copies:

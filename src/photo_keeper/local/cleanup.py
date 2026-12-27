@@ -1,11 +1,19 @@
-import logging
-from collections.abc import Sequence
+from __future__ import annotations
 
-from photo_keeper.chain.upstream_files import UpstreamFiles
+import logging
+from typing import TYPE_CHECKING
+
+from photo_keeper.bindings.library import library
+from photo_keeper.bindings.listings import folded_name
 from photo_keeper.errors import KeeperError
-from photo_keeper.local.sorted_copy import SortedCopy
-from photo_keeper.remote.rclone import Rclone
-from photo_keeper.remote.remote_file import RemoteFile
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from photo_keeper._lean_runtime.library import Presence
+    from photo_keeper.local.sorted_copy import SortedCopy
+    from photo_keeper.remote.rclone import Rclone
+
 from photo_keeper.storage.local_storage import LocalStorage
 from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
 
@@ -13,9 +21,9 @@ logger = logging.getLogger(__name__)
 
 
 class LocalCleanup:
-    def __init__(self, *, client: Rclone, upstream: Sequence[RemoteFile]) -> None:
+    def __init__(self, *, client: Rclone, upstream: Presence) -> None:
         self.storage = RemoteChecksumStorage(client=client)
-        self.upstream = UpstreamFiles(entries=upstream, storage=self.storage)
+        self.upstream = upstream
 
     def run(self, *, copies: Sequence[SortedCopy], dry_run: bool) -> tuple[int, int, int]:
         """Remove raw originals only when upstream is absent and the monthly copy matches."""
@@ -23,12 +31,7 @@ class LocalCleanup:
         for copy in copies:
             try:
                 LocalStorage.check_path(root=copy.raw_root, path=copy.raw)
-                if self.upstream.contains(
-                    path=copy.raw,
-                    relative=copy.relative,
-                    size=copy.size,
-                    checksum=("sha256", copy.digest),
-                ):
+                if self._present(copy):
                     continue
                 if not (
                     self.storage.matches(
@@ -53,3 +56,16 @@ class LocalCleanup:
                 failures += 1
                 logger.error("Cannot delete raw file %s: %s", copy.raw, exc)
         return removed, planned, failures
+
+    def _present(self, copy: SortedCopy) -> bool:
+        query = library.upstream_contains(
+            self.upstream, folded_name(copy.relative), str(copy.size), "sha256", copy.digest
+        )
+
+        def digest(kind: str) -> str:
+            return self.storage.digest(path=copy.raw, kind=kind)
+
+        result = query(digest)
+        if isinstance(result, BaseException):
+            raise result
+        return result

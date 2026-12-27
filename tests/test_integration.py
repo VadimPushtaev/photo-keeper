@@ -219,3 +219,50 @@ def test_run__nested_route_is_copied_once_with_folder_year_and_file_month(
     for original in (photo, video):
         assert (archive / "2019/06" / subdir / original.name).read_bytes() == original.read_bytes()
     assert not (archive / "2019/06/video").exists()
+
+
+@pytest.mark.skipif(not shutil.which("rclone"), reason="Requires rclone")
+def test_run__fresh_upstream_blocks_remote_deletion_by_name_or_content(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    upstream, camera, first, archive = (tmp_path / name for name in ("in", "camera", "a", "b"))
+    for directory in (upstream, camera, first, archive):
+        directory.mkdir()
+    (upstream / "Straße.jpg").write_bytes(b"old")
+    (upstream / "original.jpg").write_bytes(b"image")
+    for name, data in {
+        "STRASSE.jpg": b"new",
+        "renamed.jpg": b"image",
+        "unique.jpg": b"other",
+    }.items():
+        (camera / name).write_bytes(data)
+    (tmp_path / "rclone.conf").write_text(f"[fixture]\ntype = alias\nremote = {tmp_path}\n")
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[rclone]\nconfig_file = "rclone.conf"\n[[chains]]\nname = "trip"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "fixture:in" }\n'
+        f'to = "{first}"\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "fixture:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    args: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config,
+        "run",
+        "trip",
+    ]
+    subprocess.run(args, check=True)
+    assert "source_deleted=1" in capfd.readouterr().out
+    assert {p.name for p in camera.iterdir()} == {"STRASSE.jpg", "renamed.jpg"}
+    assert (archive / "unique.jpg").read_bytes() == b"other"
+    for path in upstream.iterdir():
+        path.unlink()
+    subprocess.run([*args, "--dry-run"], check=True)
+    assert "source_delete_planned=2" in capfd.readouterr().out
+    assert len(list(camera.iterdir())) == 2
+    subprocess.run(args, check=True)
+    assert "source_deleted=2" in capfd.readouterr().out
+    assert list(camera.iterdir()) == []
+    assert (archive / "STRASSE.jpg").read_bytes() == b"new"
+    assert (archive / "renamed.jpg").read_bytes() == b"image"

@@ -18,7 +18,7 @@ Name the test by appending the exact method name to `test_`. For a specific case
 
 | Method | General test | Test for a specific case |
 |---|---|---|
-| `select_remote_files` | `test_select_remote_files` | `test_select_remote_files__half_open_interval` |
+| `remote_plan` | `test_remote_plan` | `test_remote_plan__half_open_interval` |
 | `_window_bounds` | `test__window_bounds` | `test__window_bounds__rejects_missing_end` |
 
-For example, a test of `StepConfig.select_remote_files` calls the method with a file at the upper time bound and asserts that the result is empty.
+For example, a test of `StepConfig.remote_plan` builds the plan, runs it in preview mode with a file at the upper time bound, and asserts that the file is excluded.

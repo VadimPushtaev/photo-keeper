@@ -1,11 +1,10 @@
 import inspect
 import pickle
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import FrozenInstanceError, fields, replace
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
-from typing import get_type_hints, override
-from unittest.mock import Mock
+from typing import override
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -16,12 +15,13 @@ from photo_keeper.bindings.timestamps import host_time
 from photo_keeper.config.config_error import ConfigError
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
-from photo_keeper.remote.remote_file import RemoteFile
+from tests.listed_file import RemoteFile
+from tests.listing_helpers import preview
 
 
 def test_keyword_record__reflects_field_order_and_keyword_only_signature() -> None:
-    record = keyword_record("RemoteFile", module=__name__, types={"path": Path})
-    assert tuple(inspect.signature(record).parameters) == ("path", "size", "modified", "checksum")
+    record = keyword_record("StepConfig", module=__name__, types={})
+    assert tuple(inspect.signature(record).parameters)[:3] == ("kind", "source", "destination")
     assert all(p.kind is p.KEYWORD_ONLY for p in inspect.signature(record).parameters.values())
 
 
@@ -39,19 +39,8 @@ def test_host_time__retains_fractional_offset_and_microsecond_precision() -> Non
     assert offset == 4_000_003
 
 
-def test_init__remote_file_preserves_python_values_and_required_fields() -> None:
-    path = Path("album/photo_\udcff.jpg")
-    stamp = datetime(1970, 1, 1, tzinfo=UTC)
-    entry = RemoteFile(path=path, size=1 << 80, modified=stamp, checksum=("sha256", "abc"))
-    assert [f.name for f in fields(entry)] == ["path", "size", "modified", "checksum"]
-    assert entry.path is path
-    assert entry.modified is stamp
-    assert replace(entry, size=-1).size == -1
-    assert pickle.loads(pickle.dumps(entry)) == entry  # noqa: S301 -- local dataclass round trip.
-    assert get_type_hints(RemoteFile)["modified"] == datetime | None
-    assert all(p.default is p.empty for p in inspect.signature(RemoteFile).parameters.values())
-    with pytest.raises(FrozenInstanceError, match="cannot assign"):
-        entry.size = 0  # type: ignore[misc]  # Exercise the generated frozen constructor.
+def test_remote_file_is_private_to_lean() -> None:
+    assert library.registry.find_type("PhotoKeeper.RemoteFile") is None
 
 
 def test__options__preserves_kind_bytes_and_route_count() -> None:
@@ -93,15 +82,15 @@ def test__options__converts_each_endpoint_without_normalizing_its_timezone(
     assert step._options.bounds == (host_time(start), host_time(stop))
 
 
-def test_select_remote_files__treats_a_naive_remote_timestamp_as_utc(copy_step: StepConfig) -> None:
+def test_remote_plan__treats_a_naive_remote_timestamp_as_utc(copy_step: StepConfig) -> None:
     stamp = datetime.fromisoformat("2025-01-01T04:00:00.000001")
     start = stamp.replace(tzinfo=UTC)
     step = replace(copy_step, window=(start, start + timedelta(microseconds=1)))
     entry = RemoteFile(path=Path("a"), size=-1, modified=stamp, checksum=None)
-    assert step.select_remote_files([entry]) == [entry]
+    assert preview(step, [entry]) == [b"a"]
 
 
-def test_select_remote_files__preserves_identity_duplicates_and_same_zone_fold_in_a_worker(
+def test_remote_plan__preserves_duplicates_and_same_zone_fold_in_a_worker(
     copy_step: StepConfig,
 ) -> None:
     zone = ZoneInfo("America/New_York")
@@ -111,20 +100,18 @@ def test_select_remote_files__preserves_identity_duplicates_and_same_zone_fold_i
     other = replace(entry, modified=start.replace(fold=1).astimezone(UTC))
     missing = replace(entry, modified=None)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        selected = pool.submit(step.select_remote_files, [missing, entry, other, entry]).result()
-    first, second = selected
-    assert first is entry
-    assert second is entry
+        selected = pool.submit(preview, step, [missing, entry, other, entry]).result()
+    assert selected == [b"a", b"a"]
 
 
-def test_select_remote_files__distinguishes_adjacent_microseconds_near_datetime_max(
+def test_remote_plan__distinguishes_adjacent_microseconds_near_datetime_max(
     copy_step: StepConfig,
 ) -> None:
     stop = datetime.max.replace(tzinfo=UTC)
     start = stop - timedelta(microseconds=1)
     step = replace(copy_step, window=(start, stop))
     entry = RemoteFile(path=Path("a"), size=1, modified=start, checksum=None)
-    assert step.select_remote_files([entry, replace(entry, modified=stop)]) == [entry]
+    assert preview(step, [entry, replace(entry, modified=stop)]) == [b"a"]
 
 
 def test___post_init____rejects_invalid_window_bounds(copy_step: StepConfig) -> None:
@@ -151,40 +138,13 @@ def test___post_init____rejects_malformed_window(copy_step: StepConfig, bounds: 
         replace(copy_step, window=bounds)  # type: ignore[arg-type]  # Untyped callers.
 
 
-def test_select_remote_files__without_window_returns_entire_listing(
-    copy_step: StepConfig,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_remote_plan__without_window_visits_every_row_in_order(copy_step: StepConfig) -> None:
     undated = RemoteFile(path=Path("a"), size=0, modified=None, checksum=None)
-    dated = replace(undated, modified=datetime(2026, 1, 1, tzinfo=UTC))
-    entries = [undated, dated, undated]
-    encode_time = Mock(side_effect=AssertionError("Unrestricted steps do not need timestamps"))
-    monkeypatch.setattr("photo_keeper.config.step_config.host_time", encode_time)
-    assert copy_step.select_remote_files(entries) is entries
-    assert entries == [undated, dated, undated]
-    encode_time.assert_not_called()
+    dated = replace(undated, path=Path("b"), modified=datetime(2026, 1, 1, tzinfo=UTC))
+    assert preview(copy_step, [undated, dated, undated]) == [b"a", b"b", b"a"]
 
 
-def test_select_remote_files__uses_same_listing_for_filtering_and_returned_files(
-    copy_step: StepConfig,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    start = datetime(2026, 1, 1, tzinfo=UTC)
-    stop = start + timedelta(days=1)
-    step = replace(copy_step, window=(start, stop))
-    original = RemoteFile(path=Path("keep"), size=1, modified=start, checksum=None)
-    entries = [original, replace(original, path=Path("outside"), modified=stop)]
-    monkeypatch.setattr(
-        "photo_keeper.config.step_config.logger.info",
-        Mock(side_effect=lambda *_: entries.reverse()),
-    )
-
-    selected = step.select_remote_files(entries)
-    assert len(selected) == 1
-    assert selected[0] is original
-
-
-def test_select_remote_files__rejects_an_incomparable_listing_time(copy_step: StepConfig) -> None:
+def test_remote_plan__rejects_an_incomparable_listing_time(copy_step: StepConfig) -> None:
     class NoOffset(tzinfo):
         @override
         def utcoffset(self, dt: datetime | None) -> None:
@@ -204,13 +164,13 @@ def test_select_remote_files__rejects_an_incomparable_listing_time(copy_step: St
         path=Path("floating"), size=1, modified=start.replace(tzinfo=NoOffset()), checksum=None
     )
     with pytest.raises(TypeError, match="offset-naive and offset-aware"):
-        step.select_remote_files([entry])
+        preview(step, [entry])
 
 
-def test_select_remote_files__window_is_private_to_lean(copy_step: StepConfig) -> None:
+def test_remote_plan__window_is_private_to_lean(copy_step: StepConfig) -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     step = replace(copy_step, window=(start, start + timedelta(days=1)))
-    assert step.select_remote_files([]) == []
+    assert preview(step, []) == []
     assert library.registry.find_type("PhotoKeeper.ModifiedWindow") is None
     for export in ("make_window_bounds", "window_includes", "window_select"):
         assert not hasattr(library, export)

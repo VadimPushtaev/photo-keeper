@@ -3,7 +3,7 @@ import shutil
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 from unittest.mock import Mock
 
 import pytest
@@ -16,7 +16,11 @@ from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.media.media_info import MediaInfo
 from photo_keeper.media.media_reader import MediaReader
-from photo_keeper.remote.remote_file import RemoteFile
+from tests.listed_file import RemoteFile
+from tests.listing_helpers import listing, presence
+
+if TYPE_CHECKING:
+    from photo_keeper._lean_runtime.library import Listing
 from tests.fake_rclone import FakeRclone, FileMetadata
 
 
@@ -243,7 +247,7 @@ def test_run__local_cleanup_retains_uncertain_or_present_upstream_files(
     }
     name, content, kwargs = options[reason]
     entry = remote.add(path=name, data=content, **kwargs)
-    assert LocalCleanup(client=remote, upstream=[entry]).run(
+    assert LocalCleanup(client=remote, upstream=presence(entry)).run(
         copies=[sorted_copy], dry_run=False
     ) == (
         0,
@@ -262,7 +266,9 @@ def test_raw_cleanup_requires_fresh_matching_contents(
     processor = LocalStepProcessor(step=organize_step)
     (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     getattr(sorted_copy, side).write_bytes(b"edited")
-    assert LocalCleanup(client=remote, upstream=[]).run(copies=[sorted_copy], dry_run=False) == (
+    assert LocalCleanup(client=remote, upstream=presence()).run(
+        copies=[sorted_copy], dry_run=False
+    ) == (
         0,
         0,
         1,
@@ -279,7 +285,7 @@ def test_cloud_cleanup_checks_fresh_listing_against_output(
     list_files = remote.list_files
     raw = phone(monthly) / "__raw__/photo.heic"
 
-    def fresh_list(*, source: str, recursive: bool) -> list[RemoteFile]:
+    def fresh_list(*, source: str, recursive: bool) -> "Listing":
         if raw.is_file():
             if changed == "local":
                 raw.write_bytes(b"other")
@@ -354,7 +360,7 @@ def test_cleanup_uses_fresh_listing_before_removing_from_raw(
     entry = RemoteFile(
         path=Path("picture.heic"), size=5, modified=datetime(2025, 7, 10, tzinfo=UTC), checksum=None
     )
-    listings = Mock(side_effect=[[], [entry]])
+    listings = Mock(side_effect=[listing(), listing(entry)])
     monkeypatch.setattr(remote, "list_files", listings)
     result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
     assert result.sorted == 1
@@ -370,7 +376,7 @@ def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_ob
     processor = LocalStepProcessor(step=organize_step)
     (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
     other = remote.add(path="other.heic", data=b"other", checksum=("md5", "1" * 32))
-    assert LocalCleanup(client=remote, upstream=[other]).run(
+    assert LocalCleanup(client=remote, upstream=presence(other)).run(
         copies=[sorted_copy], dry_run=False
     ) == (
         1,

@@ -1,6 +1,5 @@
 """Frozen Python projections and the native operations on their fields."""
 
-import json
 from datetime import datetime
 
 from photo_keeper.bindings.library import library
@@ -25,4 +24,4 @@ StepFields = keyword_record(
     },
 )
 
-StepOptions = library.value_class("make_step_options", inputs={"stamps": json.dumps})
+StepOptions = library.value_class("make_step_options")
