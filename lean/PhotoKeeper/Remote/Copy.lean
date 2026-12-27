@@ -8,7 +8,7 @@ private def unchanged (path : ByteArray) (size : Int) : IO Unit :=
 
 private def copyError (r : Listed) (err : IO.Error) : IO Unit := do
   if App.interrupted err then throw err
-  App.errorBytes ("Cannot copy ".toUTF8 ++ r.path ++ s!": {err}".toUTF8)
+  App.errorBytes ("Cannot copy ".toUTF8 ++ r.path ++ ": ".toUTF8 ++ Storage.errorBytes err)
 
 private def pendingRows (a : ArchiveIO) (rows : Array Listed) (dry : Bool) :
     IO (App.Counts × Array Listed) := do

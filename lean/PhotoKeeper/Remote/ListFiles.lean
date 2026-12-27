@@ -23,8 +23,7 @@ private def record (raw : Py) : IO (Listed × Bool) := do
   let path ← get raw "Path"
   let label ← path.repr
   unless (← path.typeName) == "str" do throw <| IO.userError s!"rclone returned an unsafe file path: {label}"
-  let name ← Storage.fromPath path
-  unless RcloneListing.safeName name do throw <| IO.userError s!"rclone returned an unsafe file path: {label}"
+  let name ← IO.ofExcept (RcloneListing.checkName (← Storage.fromPath path) label)
   let size ← get raw "Size"
   let size ← if (← size.typeName) == "int" then pure (← size.str).toInt? else pure none
   let some size := size.filter (· ≥ -1) | throw <| IO.userError s!"rclone returned an invalid size for {label}."
@@ -65,7 +64,7 @@ def listFiles (client : App.Client) (source : String) (recursive : Bool) : IO Li
     unless atRoot && reserved do rows.modify (·.push entry)
   if let some err ← invalid.get then throw err
   if let some path ← duplicate.get then
-    throw <| IO.userError s!"rclone listed multiple files at {Storage.pathText path}. Resolve the duplicate."
+    throw <| Storage.pathError ("rclone listed multiple files at ".toUTF8 ++ path ++ ". Resolve the duplicate.".toUTF8)
   return ⟨← rows.get⟩
 
 end PhotoKeeper.Remote

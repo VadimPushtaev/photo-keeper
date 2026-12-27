@@ -31,7 +31,7 @@ def cleanup (client : App.Client) (source : String) (step : App.Step) (listing :
       | .delete _ => batch := batch.push r.path
     catch err =>
       if App.interrupted err then throw err
-      App.errorBytes ("Cannot verify output copy for source cleanup of ".toUTF8 ++ r.path ++ s!": {err}".toUTF8)
+      App.errorBytes ("Cannot verify output copy for source cleanup of ".toUTF8 ++ r.path ++ ": ".toUTF8 ++ Storage.errorBytes err)
       counts := {counts with failed := counts.failed + 1}
     if batch.size == plan.batchSize then
       if !(← deleteBatch client source batch) then return {counts with failed := counts.failed + 1}

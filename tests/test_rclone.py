@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from photo_keeper.cli import main
 from tests.config_command import command, counts, listed
 from tests.remote_command import remote_config
 from tests.scripted_rclone import ScriptedRclone
@@ -215,3 +216,15 @@ def test_run__rclone_exit_status_and_stderr(
     remote.queue("lsjson", status=7, stderr=diagnostic)
     out = command(config, "run", "camera", status=1)
     assert f"rclone lsjson failed (exit 7){': ' if diagnostic else ''}{diagnostic}" in out.stderr
+
+
+def test_run__duplicate_diagnostic_preserves_undecodable_name(
+    tmp_path: Path, remote: ScriptedRclone, caplog: pytest.LogCaptureFixture
+) -> None:
+    config, _ = remote_config(tmp_path)
+    name = "bad-\udcff"
+    rows = [listed(name, "img"), listed(name, "other")]
+    remote.listing(rows)
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    assert f"multiple files at {name}." in caplog.text
+    assert len(remote.calls) == 1
