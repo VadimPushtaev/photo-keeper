@@ -1,3 +1,4 @@
+import PhotoKeeper.App.Main
 import PhotoKeeper.Bindings.Remote
 import PhotoKeeper.Bindings.Paths
 import PhotoKeeper.Bindings.Scan
