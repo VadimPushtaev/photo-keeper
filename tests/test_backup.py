@@ -416,3 +416,17 @@ def test_run__cleanup_keeps_fresh_source_when_the_only_archive_candidate_is_a_di
     report = counts(command(config, "run", "camera"))
     assert (report["source_deleted"], report["failed"]) == (0, 0)
     assert [args[0] for args, _ in remote.calls] == ["lsjson", "lsjson"]
+
+
+def test_run__capture_lookup_avoids_provider_hash_when_archive_size_differs(
+    tmp_path: Path, remote: ScriptedRclone
+) -> None:
+    config, root = remote_config(tmp_path, template="{year}")
+    unrelated = root / "2020/x.jpg"
+    unrelated.parent.mkdir()
+    unrelated.write_bytes(b"wrong size")
+    remote.listing([{"Path": "x.jpg", "Size": 1, "Hashes": {"quickxor": "a" * 40}}])
+
+    report = counts(command(config, "run", "camera", "--dry-run"))
+    assert (report["planned"], report["failed"]) == (1, 0)
+    assert [args[0] for args, _ in remote.calls] == ["lsjson"]
