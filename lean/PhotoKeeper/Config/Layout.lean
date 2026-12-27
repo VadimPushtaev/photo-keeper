@@ -15,8 +15,10 @@ def joinLayout (parent child : Layout) : Layout :=
 
 def parseLayout (v : Lean.Json) (label : String) (parent : Option Layout := none) : IO Layout := do
   let s ← text v label
-  let raw ← try Host.expandedPath s.toUTF8 catch _ =>
-    fail s!"{label} cannot resolve the home directory in {← Host.reprText s}."
+  let raw ← try Host.expandedPath s.toUTF8 catch e =>
+    if Storage.exceptionIs e "RuntimeError" || Storage.exceptionIs e "UnicodeEncodeError" then
+      fail s!"{label} cannot resolve the home directory in {← Host.reprText s}."
+    else throw e
   let mut layout := raw
   let mut forbidden := s.contains '\\' || s.contains ':'
   if let some base := parent then

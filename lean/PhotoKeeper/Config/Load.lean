@@ -5,10 +5,10 @@ open Lean (Json)
 open LeanPy.Python (Py)
 
 def parseRclone (v : Json) (configPath : ByteArray) : IO (Option ByteArray) := do
-  let some settings := table? v | fail "rclone must be a table."
+  let some settings := table? v | fail "'rclone' must be a table."
   checkKeys settings ["config_file"] "Unknown rclone keys: "
   let some file := settings.lookup "config_file" | return none
-  let s ← text file "rclone.config_file"
+  let s ← text file "config_file"
   let path ← Host.expandedPath s.toUTF8
   if Paths.isAbsolute path then return some (Layout.joinParts path.parts)
   let parent ← Host.configDirectory configPath
@@ -47,7 +47,8 @@ def load (path : ByteArray) : IO App.Inventory := do
   LeanPy.Python.init ()
   let response ← Storage.call "photo_keeper._config_host" "read_document" #[← Py.ofBytes path]
   let doc ← IO.ofExcept (Json.parse (← response.toString'))
-  if let .str message := doc then fail s!"Cannot load {Storage.pathText path}: {message}"
+  if let .str message := doc then
+    throw (Storage.pathError ("Cannot load ".toUTF8 ++ path ++ ": ".toUTF8 ++ message.toUTF8))
   parseInventory doc path
 
 end PhotoKeeper.Config
