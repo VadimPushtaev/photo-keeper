@@ -86,7 +86,7 @@ def copy (_client : App.Client) (step : App.Step) (sources : List Layout) (dry :
       let (outcome, evidence) ← prepare step file dry
       return (account counts (step.kind == "organize") outcome, evidence.elim copies copies.push)
     catch e =>
-      if App.interrupted e then throw e
+      if App.interrupted e || Storage.exceptionIs e "UnicodeEncodeError" then throw e
       App.errorBytes (s!"Cannot {step.kind} ".toUTF8 ++ file.raw ++ ": ".toUTF8 ++ Storage.errorBytes e)
       return ({counts with failed := counts.failed+1}, copies)
 

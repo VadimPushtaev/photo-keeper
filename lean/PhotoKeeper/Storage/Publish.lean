@@ -21,6 +21,9 @@ def truncateName (n : ByteArray) (limit : Nat) : ByteArray := Id.run do
 
 def alternate (p : ByteArray) (digest : String) : IO ByteArray := do
   let n := name p
+  -- The deployed publisher computes its filename budget with strict UTF-8.
+  if (String.fromUTF8? n).isNone then
+    discard <| (← pyPath n).callMethod "encode" #[]
   let suffix ← suffixOf n
   let stem := n.extract 0 (n.size - suffix.size)
   let ending := ("--" ++ digest).toUTF8 ++ suffix
