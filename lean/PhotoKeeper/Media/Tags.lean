@@ -1,3 +1,4 @@
+import PhotoKeeper.Whitespace
 import Lean.Data.Json
 
 namespace PhotoKeeper.Media
@@ -15,7 +16,7 @@ def candidateDates (tags : Json) : List String := captureTags.filterMap fun tag 
 
 def cameraValue : Json → Bool
   | .null | .bool false => false
-  | .str text => !text.trimAscii.isEmpty
+  | .str text => text.any (!whitespace ·)
   | .num n => n.mantissa != 0
   | .arr xs => !xs.isEmpty
   | .obj xs => !xs.isEmpty

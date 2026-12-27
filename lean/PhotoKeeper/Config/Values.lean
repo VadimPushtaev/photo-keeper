@@ -1,3 +1,4 @@
+import PhotoKeeper.Whitespace
 import PhotoKeeper.Config.Host
 
 namespace PhotoKeeper.Config
@@ -28,16 +29,10 @@ def requiredBool (v : Json) (message : String) : IO Bool := do
   let .bool b := v | fail message
   return b
 
-/-- Python's Unicode whitespace set, including its four ASCII record separators. -/
-def white (c : Char) : Bool :=
-  let n := c.toNat
-  (9 ≤ n && n ≤ 13) || (28 ≤ n && n ≤ 32) || (0x2000 ≤ n && n ≤ 0x200A) ||
-    [0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000].contains n
-
 def text (v : Json) (label : String) : IO String := do
   let bad := s!"{label} must be a nonempty name or path without surrounding whitespace."
   let .str s := v | fail bad
-  if s.isEmpty || white s.front || white s.back then fail bad
+  if s.isEmpty || whitespace s.front || whitespace s.back then fail bad
   if s.any (· < ' ') then fail s!"{label} must not contain control characters."
   return s
 
