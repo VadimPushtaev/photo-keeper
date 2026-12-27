@@ -1,3 +1,5 @@
+import PhotoKeeper.Remote.RcloneListing.Tests
+import PhotoKeeper.Remote.RcloneListing.Theorems
 import PhotoKeeper.Remote.Plan.Tests
 import PhotoKeeper.Remote.Plan.Theorems
 import PhotoKeeper.Remote.Archive.Tests
