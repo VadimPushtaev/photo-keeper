@@ -34,7 +34,7 @@ def cleanup (client : App.Client) (copies : Array Copy) (upstream : Remote.Prese
         counts := {counts with rawDeleted := counts.rawDeleted+1}
     catch e =>
       if App.interrupted e then throw e
-      App.errorBytes ("Cannot delete raw file ".toUTF8 ++ c.raw ++ s!": {e}".toUTF8)
+      App.errorBytes ("Cannot delete raw file ".toUTF8 ++ c.raw ++ ": ".toUTF8 ++ Storage.errorBytes e)
       counts := {counts with failed := counts.failed+1}
   return counts
 

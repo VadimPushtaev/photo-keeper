@@ -23,7 +23,7 @@ def read (path : ByteArray) : IO Info := do
   let status ← (← result.getAttr "returncode").toInt
   let raw ← (← result.getAttr "stdout").toString'
   let some tags := metadataRecord status raw |
-    throw <| IO.userError s!"ExifTool could not inspect {Storage.pathText (Storage.name path)}."
+    throw <| Storage.pathError ("ExifTool could not inspect ".toUTF8 ++ Storage.name path ++ ".".toUTF8)
   return ⟨← (candidateDates tags).findSomeM? date, hasCamera tags⟩
 
 end PhotoKeeper.Media

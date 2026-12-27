@@ -1,3 +1,4 @@
+import Lean.Data.Json
 import LeanPy.Python
 import PhotoKeeper.Layout
 
@@ -41,6 +42,16 @@ def sequence (p : Py) : IO (Array Py) := do
 def exceptionIs (e : IO.Error) (name : String) : Bool :=
   if let .userError s := e then s.startsWith (name ++ ":") else false
 
+/-- Domain diagnostics keep literal filenames until the logger converts them to Python text. -/
+def pathError (message : ByteArray) : IO.Error :=
+  .otherError 0x504b (Lean.toJson (message.data.map UInt8.toNat)).compress
+
+def errorBytes (e : IO.Error) : ByteArray := Id.run do
+  if let .otherError 0x504b raw := e then
+    if let .ok (octets : Array Nat) := Lean.Json.parse raw >>= Lean.fromJson? then
+      return ⟨octets.map Nat.toUInt8⟩
+  return (toString e).toUTF8
+
 def pathText (p : ByteArray) : String := String.fromUTF8? p |>.getD "<non-UTF-8 path>"
 
 def parts (p : ByteArray) : List ByteArray := Id.run do
@@ -69,13 +80,13 @@ def checkPath (root path : ByteArray) : IO Unit := do
   for component in relative do
     if component == "..".toUTF8 then throw (IO.userError "Destination path escapes the configured root.")
     current := join current component
-    if ← isLink current then throw (IO.userError s!"Refusing destination symlink: {pathText current}")
+    if ← isLink current then throw (pathError ("Refusing destination symlink: ".toUTF8 ++ current))
 
 def size (p : ByteArray) : IO (Option Int) := do
   let info ← try call "os" "lstat" #[← pyPath p] catch e =>
     if exceptionIs e "FileNotFoundError" then return none else throw e
   if !(← (← call "stat" "S_ISREG" #[← info.getAttr "st_mode"]).toBool) then
-    throw (IO.userError s!"Destination is not a regular file: {pathText p}")
+    throw (pathError ("Destination is not a regular file: ".toUTF8 ++ p))
   return some (← (← info.getAttr "st_size").toInt)
 
 def mkdirParents (p : ByteArray) : IO Unit := do

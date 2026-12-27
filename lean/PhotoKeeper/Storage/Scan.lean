@@ -31,7 +31,7 @@ private def disk (failure : IO.Ref (Option IO.Error)) (op : IO α) : Layout.Disk
 
 def entryError (path : ByteArray) (number : Nat) : IO IO.Error := do
   let reason ← (← call "os" "strerror" #[← Py.ofInt number]).toString'
-  return IO.userError s!"[Errno {number}] {reason}: '{pathText path}'"
+  return pathError (s!"[Errno {number}] {reason}: '".toUTF8 ++ path ++ "'".toUTF8)
 
 def folders (layout : Layout) : IO (Array Layout.Folder) := do
   let failure ← IO.mkRef (Option.none : Option IO.Error)
@@ -46,7 +46,7 @@ def folders (layout : Layout) : IO (Array Layout.Folder) := do
   match ← (Layout.folders layout fs).toBaseIO with
   | .ok rows => return rows
   | .error (.os n p) => throw (← entryError p n)
-  | .error (.symlink p) => throw (IO.userError s!"Refusing destination symlink: {pathText p}")
+  | .error (.symlink p) => throw (pathError ("Refusing destination symlink: ".toUTF8 ++ p))
   | .error .escape => throw (IO.userError "Destination path escapes the configured root.")
   | .error .baseMismatch => throw (IO.userError "Layout path is not relative to its base")
   | .error .host => throw ((← failure.get).getD (IO.userError "Directory read failed"))

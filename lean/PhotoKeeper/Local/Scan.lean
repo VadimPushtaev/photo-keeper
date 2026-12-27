@@ -1,23 +1,9 @@
+import PhotoKeeper.Local.Traversal
 import PhotoKeeper.Storage.Scan
 import PhotoKeeper.Storage.Digest
 import PhotoKeeper.Remote.Listing
 
 namespace PhotoKeeper.Local
-
-structure File where
-  root : ByteArray
-  raw : ByteArray
-  relative : ByteArray
-  folder : Layout.Folder
-
-structure Directory where
-  parts : List ByteArray
-  relative : List ByteArray
-
-structure ScanBatch where
-  files : Array File := #[]
-  children : List Directory := []
-  deriving Inhabited
 
 def skipName (n : ByteArray) : Bool := ".photo-keeper".toUTF8.data.toList.isPrefixOf n.data.toList
 
@@ -40,15 +26,6 @@ def scanBatch (plan : Layout.ScanPlan) (folder : Layout.Folder) (root : ByteArra
       files := files.push ⟨root, Layout.joinParts parts, Layout.joinParts rel, folder⟩
   return ⟨files, children.reverse⟩
 
-/-- A live directory can grow while being read. Each transition consumes one finite batch. -/
-private partial def walk [Inhabited α] (plan : Layout.ScanPlan) (folder : Layout.Folder)
-    (root : ByteArray) (recursive : Bool) (visit : α → File → IO α)
-    (todo : List Directory) (state : α) : IO α := do
-  let current :: rest := todo | return state
-  let batch ← scanBatch plan folder root current recursive
-  let next ← batch.files.foldlM visit state
-  walk plan folder root recursive visit (batch.children ++ rest) next
-
 def scan [Inhabited α] (sources : List Layout) (recursive : Bool)
     (init : α) (visit : α → File → IO α) : IO α := do
   let mut plan : Layout.ScanPlan := {}
@@ -57,13 +34,13 @@ def scan [Inhabited α] (sources : List Layout) (recursive : Bool)
   let mut state := init
   for (root, folder) in plan.roots do
     Storage.checkPath root (Layout.joinParts folder.parts)
-    state ← walk plan folder root recursive visit [⟨folder.parts, []⟩] state
+    state ← walk (fun dir => scanBatch plan folder root dir recursive) visit [⟨folder.parts, []⟩] state
   return state
 
 def snapshot (sources : List Layout) (recursive : Bool) : IO Remote.Listing := do
   let rows ← scan sources recursive #[] fun rows file => do
     Storage.checkPath file.root file.raw
-    let some size ← Storage.size file.raw | throw (IO.userError s!"Missing file: {Storage.pathText file.raw}")
+    let some size ← Storage.size file.raw | throw (Storage.pathError ("Missing file: ".toUTF8 ++ file.raw))
     let digest ← Storage.localDigest file.raw "sha256"
     let entry : Remote.Listed := ⟨⟨file.relative, size, none, some ("sha256", digest)⟩, ← Storage.folded file.relative⟩
     return rows.push entry

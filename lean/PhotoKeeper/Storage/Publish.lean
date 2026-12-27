@@ -50,7 +50,7 @@ def choose (getDigest : ReadDigest) (root preferred : ByteArray) (expected : Int
   match vacant originalSize.isSome altSize.isSome with
   | .original => return (preferred, false)
   | .alternate => return (alt, false)
-  | .conflict => throw (IO.userError s!"Conflicting content already exists at {pathText alt}")
+  | .conflict => throw (pathError ("Conflicting content already exists at ".toUTF8 ++ alt))
 
 def publish (getDigest : ReadDigest) (root preferred staged : ByteArray) (expected : Int)
     (sum : Remote.Checksum) : IO (ByteArray × Bool) := do
@@ -61,7 +61,7 @@ def publish (getDigest : ReadDigest) (root preferred staged : ByteArray) (expect
       discard <| call "os" "link" #[← pyPath staged, ← pyPath target]
       return (target, false)
     catch e => if !exceptionIs e "FileExistsError" then throw e
-  throw (IO.userError s!"Destination kept changing while publishing: {pathText preferred}")
+  throw (pathError ("Destination kept changing while publishing: ".toUTF8 ++ preferred))
 
 def contentMatches (root p : ByteArray) (expected : Int) (sum : String) : IO Bool := do
   checkPath root p
