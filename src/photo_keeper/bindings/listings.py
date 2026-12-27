@@ -16,23 +16,26 @@ def folded_name(path: Path) -> str:
     return path.as_posix().casefold().encode("utf-8", "surrogatepass").hex()
 
 
+def listing_stamp(modified: datetime | None) -> dict[str, JsonValue] | None:
+    if modified is None:
+        return None
+    wall, (zone, offset) = host_time(modified)
+    return {
+        "time": [wall, [zone, offset]],
+        "year": modified.year,
+        "month": modified.month,
+        "iso": modified.isoformat(),
+    }
+
+
 def listing_row(
     *, path: Path, size: int, modified: datetime | None, checksum: tuple[str, str] | None
 ) -> dict[str, JsonValue]:
-    stamp: dict[str, JsonValue] | None = None
-    if modified is not None:
-        wall, (zone, offset) = host_time(modified)
-        stamp = {
-            "time": [wall, [zone, offset]],
-            "year": modified.year,
-            "month": modified.month,
-            "iso": modified.isoformat(),
-        }
     return {
         "path": list(path.as_posix().encode("utf-8", "surrogatepass")),
         "folded": folded_name(path),
         "size": size,
-        "modified": stamp,
+        "modified": listing_stamp(modified),
         "checksum": list(checksum) if checksum else None,
     }
 

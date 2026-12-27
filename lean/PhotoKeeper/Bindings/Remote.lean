@@ -1,3 +1,4 @@
+import PhotoKeeper.Remote.RcloneListing
 import PhotoKeeper.Bindings.Remote.Cleanup
 import LeanPy.Python
 import PhotoKeeper.Remote.Listing
@@ -28,5 +29,18 @@ open LeanPy Remote
 
 @[python "remote_cleanup"] def remoteCleanup (plan : Plan) (l : Listing) (p : Presence) (dry : Bool) : IO Python.Py :=
   RemoteIO.callable fun e => RemoteIO.cleanup e plan l p dry
+
+@[python "rclone_listing"] def rcloneListing (rows : String) (atRoot : Bool) :
+    IO (Option Listing × Option Python.Py) := do
+  let candidates ← IO.ofExcept (Lean.Json.parse rows >>= Lean.fromJson?)
+  match RcloneListing.read candidates atRoot with
+  | .ok l => return (some (← Runtime.markMultiThreaded l), none)
+  | .error msg => Python.init (); return (none, some (← Python.Py.ofBytes msg))
+
+@[python "provider_digest"] def providerDigest (wire : String) : Option String := do
+  let (kind, digest) : String × String ← (Lean.Json.parse wire >>= Lean.fromJson?).toOption
+  let length ← RcloneListing.algorithms.lookup kind
+  guard (RcloneListing.validDigest length digest)
+  return digest.toLower
 
 end PhotoKeeper.Bindings

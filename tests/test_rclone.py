@@ -327,12 +327,12 @@ def test__manifest__preserves_order_and_literal_filenames() -> None:
     assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"  # noqa: RUF001
 
 
-def test__parse_file__prefers_strongest_valid_hash() -> None:
-    path, row = Rclone._parse_file(
-        file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40})
-    )
-    assert path == Path("Москва/Фото.jpg")
-    assert row["checksum"] == ["sha1", "a" * 40]
+def test_list_files__prefers_strongest_valid_hash(process: Mock) -> None:
+    mock_listing(process, file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40}))
+    files = Rclone().list_files(source="cloud:", recursive=True)
+    index = library.upstream_index([files])
+    assert library.upstream_match(index, "", "123", []) == (False, "sha1")
+    assert library.upstream_match(index, "", "123", [("sha1", "a" * 40)]) == (True, None)
 
 
 def test__run__preserves_exit_code_and_stderr(process: Mock) -> None:
