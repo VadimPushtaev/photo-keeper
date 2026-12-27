@@ -22,7 +22,7 @@ def Archive.target (a : Archive) (r : Listed) (file : Py) : Run Py := do
     if let some pair ← optional (← a.ask "capture" #[file, ← Py.ofBool (a.mode == .captureMonth)]) then
       captured := some (← number (← item pair 0), ← number (← item pair 1))
   let some path := destination a.layout a.mode r captured
-    | throw (.message s!"No usable date for {← (← a.ask "path" #[← Py.ofBytes r.path]).str}.")
+    | throw (.message "No usable date.")
   a.ask "path" #[← Py.ofBytes path]
 
 def Archive.choose (a : Archive) (preferred : Py) (size : Int) (sum : Checksum) : Run (Py × Bool) := do
