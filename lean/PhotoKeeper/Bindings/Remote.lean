@@ -12,12 +12,11 @@ open LeanPy Remote
 @[python "upstream_index"] def upstreamIndex (snapshots : List Listing) : IO Presence :=
   Runtime.markMultiThreaded (Listing.presence snapshots)
 
-@[python "upstream_match"] def upstreamMatch (p : Presence) (folded size : String)
-    (known : List (String × String)) : Bool × Option String :=
-  match p.check folded size.toInt! known with
-  | .present => (true, none)
-  | .absent => (false, none)
-  | .hash kind => (false, some kind)
+@[python "upstream_contains"] def upstreamContains (p : Presence) (folded size kind digest : String) :
+    IO Python.Py := RemoteIO.withHost fun e => do
+  let present ← p.containsM folded size.toInt! (kind, digest) fun requested => do
+    (← e.apply e.host #[← Python.Py.ofString requested]).toString'
+  Python.Py.ofBool present
 
 @[python "layout_remote_plan"] def remote_plan (layout : Layout) (capture : Bool) (batch_size : Nat)
     (bounds : Option ((Int × Nat × Option Int) × (Int × Nat × Option Int))) : IO Plan := do

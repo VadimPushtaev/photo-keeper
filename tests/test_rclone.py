@@ -13,7 +13,7 @@ from photo_keeper.errors import KeeperError
 from photo_keeper.json_value import JsonValue
 from photo_keeper.layout import Layout
 from photo_keeper.remote.rclone import Rclone
-from tests.listing_helpers import preview_listing
+from tests.listing_helpers import contains, preview_listing
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def test_list_files__uses_named_remote(*, process: Mock, tmp_path: Path, recursi
     )
     assert preview_listing(step, files) == ["Москва/Фото.jpg".encode()]
     index = library.upstream_index([files])
-    assert library.upstream_match(index, "", "123", [("dropbox", "a" * 64)]) == (True, None)
+    assert contains(index, "", "123", ("dropbox", "a" * 64))
     flags = ["--recursive"] if recursive else []
     process.assert_called_once_with(
         [
@@ -115,10 +115,12 @@ def test_listing_uses_available_supported_checksum(
     mock_listing(process, file_entry(Hashes=hashes))
     index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
     if expected is None:
-        assert library.upstream_match(index, "", "123", []) == (True, None)
+        assert contains(index, "", "123", ("unlisted", ""))
     else:
-        assert library.upstream_match(index, "", "123", []) == (False, expected[0])
-        assert library.upstream_match(index, "", "123", [expected]) == (True, None)
+        read = Mock(return_value="different")
+        assert library.upstream_contains(index, "", "123", "unlisted", "")(read) is False
+        read.assert_called_once_with(expected[0])
+        assert contains(index, "", "123", expected)
 
 
 @pytest.mark.parametrize("timestamp", [None, "", "0001-01-01T00:00:00Z"])
@@ -128,7 +130,7 @@ def test_listing_can_represent_missing_modification_date(
     mock_listing(process, file_entry(ModTime=timestamp, Size=-1))
     files = Rclone().list_files(source="cloud:", recursive=True)
     index = library.upstream_index([files])
-    assert library.upstream_match(index, "", "999", []) == (True, None)
+    assert contains(index, "", "999")
     stamp = datetime.fromisoformat("2025-01-01T00:00:00Z")
     step = StepConfig(
         kind="copy",
@@ -277,13 +279,8 @@ def test_listing_remote_root_excludes_the_reserved_holding_area(process: Mock) -
         file_entry(Path=".photo-keeper-cleanup/hold/photo.heic"),
     )
     index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
-    assert library.upstream_match(index, folded_name(Path("inbox/photo.heic")), "0", []) == (
-        True,
-        None,
-    )
-    assert library.upstream_match(
-        index, folded_name(Path(".photo-keeper-cleanup/hold/photo.heic")), "0", []
-    ) == (False, None)
+    assert contains(index, folded_name(Path("inbox/photo.heic")), "0")
+    assert not contains(index, folded_name(Path(".photo-keeper-cleanup/hold/photo.heic")), "0")
 
 
 def test_delete_files__passes_literal_verified_paths(process: Mock) -> None:
@@ -331,8 +328,10 @@ def test_list_files__prefers_strongest_valid_hash(process: Mock) -> None:
     mock_listing(process, file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40}))
     files = Rclone().list_files(source="cloud:", recursive=True)
     index = library.upstream_index([files])
-    assert library.upstream_match(index, "", "123", []) == (False, "sha1")
-    assert library.upstream_match(index, "", "123", [("sha1", "a" * 40)]) == (True, None)
+    read = Mock(return_value="different")
+    assert library.upstream_contains(index, "", "123", "unlisted", "")(read) is False
+    read.assert_called_once_with("sha1")
+    assert contains(index, "", "123", ("sha1", "a" * 40))
 
 
 def test__run__preserves_exit_code_and_stderr(process: Mock) -> None:

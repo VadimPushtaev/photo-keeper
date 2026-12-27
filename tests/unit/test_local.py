@@ -14,7 +14,7 @@ from photo_keeper.local.step_processor import LocalStepProcessor
 from photo_keeper.storage.file_publisher import FilePublisher
 from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
-from tests.listing_helpers import presence
+from tests.listing_helpers import contains, presence
 
 
 def test_destination__inherits_year_zero_and_falls_back_to_file_month(tmp_path: Path) -> None:
@@ -30,16 +30,37 @@ def test_destination__inherits_year_zero_and_falls_back_to_file_month(tmp_path: 
 
 
 class TestLocalCleanup:
-    def test_init(self, tmp_path: Path, remote: FakeRclone) -> None:
+    def test_init(self, remote: FakeRclone) -> None:
         entries = [remote.add(path="DCIM/PHOTO.JPG")]
         cleanup = LocalCleanup(client=remote, upstream=presence(*entries))
         entries.clear()
-        assert cleanup.upstream.contains(
-            path=tmp_path / "photo.jpg",
-            relative=Path("dcim/photo.jpg"),
-            size=1,
-            checksum=("sha256", "0" * 64),
+        assert contains(cleanup.upstream, b"dcim/photo.jpg".hex(), "1")
+
+    @pytest.mark.parametrize(("data", "expected"), [(b"abc", True), (b"xyz", False)])
+    def test__present__reads_a_different_hash_algorithm(
+        self, *, tmp_path: Path, remote: FakeRclone, data: bytes, expected: bool
+    ) -> None:
+        earlier = remote.add(
+            path="old.jpg",
+            size=3,
+            checksum=("sha1", hashlib.sha1(data, usedforsecurity=False).hexdigest()),
         )
+        local = tmp_path / "renamed.jpg"
+        local.write_bytes(b"abc")
+        copy = SortedCopy(
+            raw=local,
+            relative=Path(local.name),
+            archive=tmp_path / "out" / local.name,
+            size=3,
+            digest=hashlib.sha256(b"abc").hexdigest(),
+            raw_root=tmp_path,
+            archive_root=tmp_path / "out",
+        )
+        cleanup = LocalCleanup(client=remote, upstream=presence(earlier))
+        assert cleanup._present(copy) is expected
+        local.unlink()
+        with pytest.raises(FileNotFoundError):
+            cleanup._present(copy)
 
 
 class TestLocalFileScanner:
@@ -95,11 +116,9 @@ class TestLocalFileScanner:
         (folder / "a.jpg").write_bytes(b"xyz")
         scanner = LocalFileScanner(layouts=(Layout(tmp_path / "{year}"),), recursive=False)
         index = library.upstream_index([scanner.snapshot()])
-        assert library.upstream_match(index, b"a.jpg".hex(), "0", []) == (True, None)
-        assert library.upstream_match(
-            index, "", "3", [("sha256", hashlib.sha256(b"xyz").hexdigest())]
-        ) == (True, None)
-        assert library.upstream_match(index, "", "3", [("sha256", "different")]) == (False, None)
+        assert contains(index, b"a.jpg".hex(), "0")
+        assert contains(index, "", "3", ("sha256", hashlib.sha256(b"xyz").hexdigest()))
+        assert not contains(index, "", "3", ("sha256", "different"))
 
     def test__ignore_missing__propagates_other_walk_errors(self) -> None:
         assert LocalFileScanner._ignore_missing(FileNotFoundError()) is None

@@ -1,4 +1,3 @@
-import hashlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -8,14 +7,12 @@ from photo_keeper.bindings.library import library
 from photo_keeper.chain.executed_step import ExecutedStep
 from photo_keeper.chain.run_result import RunResult
 from photo_keeper.chain.runner import ChainRunner
-from photo_keeper.chain.upstream_files import UpstreamFiles
 from photo_keeper.config.chain_config import ChainConfig
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.layout import Layout
 from photo_keeper.local.sort_result import SortResult
-from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
-from tests.listing_helpers import listing, presence
+from tests.listing_helpers import contains, listing
 
 
 def test_resolved_steps__expands_monthly_chain(tmp_path: Path) -> None:
@@ -48,10 +45,7 @@ def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(
     assert remote.list_calls == []
     fresh = library.upstream_index([run.snapshot(dry_run=False)])
     for member in (saved, added):
-        assert library.upstream_match(fresh, member.path.as_posix().encode().hex(), "0", []) == (
-            True,
-            None,
-        )
+        assert contains(fresh, member.path.as_posix().encode().hex(), "0")
     assert remote.list_calls == [(copy_step.source, copy_step.recursive)]
 
 
@@ -68,42 +62,6 @@ def test_record_local__accumulates_step_counters(kind: str, expected: RunResult)
         kind=kind, copies=SortResult(copies=[], sorted=2, unchanged=3, planned=4, failed=5)
     )
     assert result == expected
-
-
-class TestUpstreamFiles:
-    def test_init(self, remote: FakeRclone) -> None:
-        first = remote.add(path="Trip/STRAẞE.jpg", size=5)
-        second = remote.add(path="other.jpg", size=5)
-        unknown = remote.add(path="unknown.jpg", size=-1)
-        upstream = UpstreamFiles(entries=presence(first, second, unknown), storage=LocalStorage())
-        assert upstream.contains(
-            path=Path("unused"), relative=Path("trip/strasse.jpg"), size=0, checksum=("md5", "x")
-        )
-        assert upstream.contains(
-            path=Path("unused"), relative=Path("new"), size=0, checksum=("md5", "x")
-        )
-
-    @pytest.mark.parametrize(("data", "expected"), [(b"abc", True), (b"xyz", False)])
-    def test_contains__compares_content_across_hash_algorithms(
-        self, *, tmp_path: Path, remote: FakeRclone, data: bytes, expected: bool
-    ) -> None:
-        earlier = remote.add(
-            path="earlier.jpg",
-            size=3,
-            checksum=("sha1", hashlib.sha1(data, usedforsecurity=False).hexdigest()),
-        )
-        local = tmp_path / "renamed.jpg"
-        local.write_bytes(b"abc")
-        upstream = UpstreamFiles(entries=presence(earlier), storage=LocalStorage())
-        assert (
-            upstream.contains(
-                path=local,
-                relative=Path("renamed.jpg"),
-                size=3,
-                checksum=("sha256", hashlib.sha256(b"abc").hexdigest()),
-            )
-            is expected
-        )
 
 
 class TestChainRunner:

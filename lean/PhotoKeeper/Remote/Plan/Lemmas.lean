@@ -1,8 +1,7 @@
 import PhotoKeeper.Remote.Plan
 namespace PhotoKeeper.Remote
 
-@[simp] theorem keep_unverified (absent dryRun : Bool) : admission false absent dryRun = .keep := rfl
-@[simp] theorem keep_present (verified dryRun : Bool) : admission verified false dryRun = .keep := by
-  cases verified <;> rfl
+@[simp] theorem keep_unverified [Monad m] (present : path → m Bool) (dryRun : Bool) :
+    admission none present dryRun = pure .keep := rfl
 
 end PhotoKeeper.Remote

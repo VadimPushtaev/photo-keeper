@@ -13,11 +13,18 @@ def Plan.batchCount (p : Plan) (count : Nat) := (count + p.batchSize - 1) / p.ba
 def Plan.batch (p : Plan) (rows : Array α) (slot : Nat) :=
   rows.extract (slot * p.batchSize) ((slot + 1) * p.batchSize)
 
-inductive Admission where
-  | keep | preview | delete
+inductive Admission (path : Type) where
+  | keep
+  | preview (verified : path)
+  | delete (verified : path)
   deriving DecidableEq, Repr
 
-def admission (verified absent dryRun : Bool) : Admission :=
-  if verified && absent then (if dryRun then .preview else .delete) else .keep
+/-- Only query upstream once there is a verified local copy. -/
+def admission [Monad m] (verified : Option path) (present : path → m Bool)
+    (dryRun : Bool) : m (Admission path) := do
+  let some file := verified | return .keep
+  if ← present file then return .keep
+  if dryRun then return .preview file
+  return .delete file
 
 end PhotoKeeper.Remote

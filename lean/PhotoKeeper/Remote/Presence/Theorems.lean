@@ -16,4 +16,18 @@ theorem absence_requires_evidence (p : Presence) (name : String) (size : Int) (k
     simp at h
     exact ⟨by simpa using h.1, by simpa using h.2, compareSums_absent _ _ absent⟩
 
+/-- The resolver used by both cleanup paths cannot authorize removal while an
+earlier input has the same folded name, unknown size, or an unknown hash at this size. -/
+theorem resolved_absence_excludes_uncertainty (p : Presence) (name : String) (size : Int)
+    (sum : Checksum) (digest : String → String)
+    (absent : p.containsM (m := Id) name size sum digest = false) :
+    p.names.contains name = false ∧ p.bySize.contains (-1) = false ∧
+      none ∉ (p.bySize.getD size #[]).toList := by
+  obtain ⟨known, h⟩ := resolved_absence_has_check _ _ _ _ _ _ absent
+  obtain ⟨hn, hs, hc⟩ := absence_requires_evidence _ _ _ known h
+  refine ⟨hn, hs, ?_⟩
+  intro member
+  obtain ⟨_, _, _, impossible, _⟩ := hc none member
+  contradiction
+
 end PhotoKeeper.Remote

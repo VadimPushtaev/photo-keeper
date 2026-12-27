@@ -32,4 +32,19 @@ def Presence.check (p : Presence) (name : String) (size : Int) (known : List Che
   if p.names.contains name || p.bySize.contains (-1) then .present
   else compareSums known (p.bySize.getD size #[]).toList
 
+/-- Each request adds a previously unknown algorithm. A size bucket bounds the number
+of different algorithms it can contain. Exhaustion conservatively retains the source. -/
+def resolve [Monad m] (p : Presence) (name : String) (size : Int) (digest : String → m String) :
+    Nat → List Checksum → m Bool
+  | 0, _ => pure true
+  | fuel + 1, known => do
+    match p.check name size known with
+    | .present => return true
+    | .absent => return false
+    | .hash kind => resolve p name size digest fuel ((kind, ← digest kind) :: known)
+
+def Presence.containsM [Monad m] (p : Presence) (name : String) (size : Int)
+    (sum : Checksum) (digest : String → m String) : m Bool :=
+  resolve p name size digest ((p.bySize.getD size #[]).size + 1) [sum]
+
 end PhotoKeeper.Remote

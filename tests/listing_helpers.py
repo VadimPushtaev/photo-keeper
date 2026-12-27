@@ -33,3 +33,13 @@ def preview_listing(step: StepConfig, rows: "Listing") -> list[bytes]:
     if error is not None:
         raise error
     return [call.args[0] for call in host.preview_copy.call_args_list]
+
+
+def contains(
+    index: "Presence", name: str, size: str, checksum: tuple[str, str] = ("sha256", "")
+) -> bool:
+    digest = Mock(side_effect=AssertionError("Unexpected local hash request"))
+    answer = library.upstream_contains(index, name, size, *checksum)(digest)
+    if isinstance(answer, BaseException):
+        raise answer
+    return answer

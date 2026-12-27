@@ -29,4 +29,16 @@ theorem compareSums_absent (known : List Checksum) (rows : List (Option Checksum
           · exact ⟨_, _, _, rfl, found, by simpa using different⟩
           · exact ih h r hr
 
+theorem resolved_absence_has_check (p : Presence) (name : String) (size : Int)
+    (digest : String → String) (fuel : Nat) (known : List Checksum)
+    (absent : resolve (m := Id) p name size digest fuel known = false) :
+    ∃ evidence, p.check name size evidence = .absent := by
+  induction fuel generalizing known with
+  | zero => contradiction
+  | succ n ih =>
+    cases h : p.check name size known with
+    | absent => exact ⟨known, h⟩
+    | present => simp [resolve, h, pure] at absent
+    | hash kind => exact ih _ (by simpa [resolve, h, bind] using absent)
+
 end PhotoKeeper.Remote
