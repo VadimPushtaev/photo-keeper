@@ -1,27 +1,36 @@
 import hashlib
-import json
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
 from photo_keeper.cli import main
-from photo_keeper.errors import KeeperError
-from tests.fake_rclone import FakeRclone
+from tests.scripted_rclone import ScriptedRclone
+
+
+@pytest.fixture
+def transport(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ScriptedRclone:
+    return ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+
+
+def listed(name: str, data: bytes = b"img") -> dict[str, object]:
+    return {"Path": name, "Size": len(data), "Hashes": {"sha256": hashlib.sha256(data).hexdigest()}}
 
 
 def test_run__failed_batch_only_publishes_and_deletes_verified_members(
     tmp_path: Path,
-    remote: FakeRclone,
-    monkeypatch: pytest.MonkeyPatch,
+    transport: ScriptedRclone,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr("photo_keeper.command_line.Rclone", Mock(return_value=remote))
-    good = remote.add(path="good.jpg", data=b"good")
-    corrupt = remote.add(path="corrupt.jpg", data=b"same size")
-    remote.payloads[corrupt.path] = b"bad bytes"
-    unknown = remote.add(path="unknown.jpg", data=b"partial", checksum=None)
-    remote.payloads[unknown.path] = OSError("transfer interrupted")
+    good, corrupt = listed("good.jpg", b"good"), listed("corrupt.jpg", b"same size")
+    unknown = {"Path": "unknown.jpg", "Size": 7}
+    transport.listing([good, corrupt, unknown])
+    transport.queue(
+        "copy",
+        writes={"good.jpg": "good", "corrupt.jpg": "bad bytes", "unknown.jpg": "partial"},
+        status=1,
+    )
+    transport.listing([good, corrupt, unknown])
+    transport.queue("delete")
     archive = tmp_path / "archive"
     archive.mkdir()
     config = tmp_path / "chain.toml"
@@ -39,19 +48,20 @@ def test_run__failed_batch_only_publishes_and_deletes_verified_members(
     assert {p.name: p.read_bytes() for p in archive.iterdir() if p.is_file()} == {
         "good.jpg": b"good"
     }
-    assert remote.removed == [good.path]
-    assert remote.entries == [corrupt, unknown]
+    assert transport.calls[-1][1] == "good.jpg\n"
 
-    remote.payloads[corrupt.path] = b"same size"
-    remote.payloads[unknown.path] = b"partial"
+    transport.listing([corrupt, unknown])
+    transport.queue("copy", writes={"corrupt.jpg": "same size", "unknown.jpg": "partial"})
+    transport.listing([corrupt, unknown])
+    transport.queue("delete")
     assert main(args) == 0
     assert (archive / "corrupt.jpg").read_bytes() == b"same size"
     assert (archive / "unknown.jpg").read_bytes() == b"partial"
-    assert remote.entries == [unknown]
+    assert transport.calls[-1][1] == "corrupt.jpg\n"
 
 
 def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, transport: ScriptedRclone, caplog: pytest.LogCaptureFixture
 ) -> None:
     archive = tmp_path / "archive"
     archive.mkdir()
@@ -61,16 +71,15 @@ def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    rows = [{"Path": "a", "Size": 1}]
+    rows: list[dict[str, object]] = [{"Path": "a", "Size": 1}]
     rows.extend({"Path": f"image-{i}", "Size": 1} for i in range(1000))
     rows.append({"Path": "a", "Size": 2})
-    command = Mock(return_value=json.dumps(rows))
-    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    transport.listing(rows)
     assert main(["--config", str(config), "run", "camera"]) == 1
     assert "multiple files at a" in caplog.text
-    command.assert_called_once_with(
-        "lsjson", "--files-only", "--hash", "--recursive", "--", "cloud:camera"
-    )
+    assert transport.calls == [
+        (["lsjson", "--files-only", "--hash", "--recursive", "--", "cloud:camera"], None)
+    ]
     assert list(archive.iterdir()) == []
 
 
@@ -82,7 +91,7 @@ def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
 def test_run__preview_retains_a_verified_copy_when_upstream_evidence_is_incomplete(  # noqa: PLR0913 -- CLI fixture and three table columns.
     *,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    transport: ScriptedRclone,
     capfd: pytest.CaptureFixture[str],
     upstream_size: int,
     hashes: dict[str, str],
@@ -100,29 +109,16 @@ def test_run__preview_retains_a_verified_copy_when_upstream_evidence_is_incomple
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    command = Mock(
-        side_effect=[
-            json.dumps([{"Path": "earlier", "Size": upstream_size, "Hashes": hashes}]),
-            json.dumps(
-                [
-                    {
-                        "Path": "image",
-                        "Size": 3,
-                        "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()},
-                    }
-                ]
-            ),
-        ]
-    )
-    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    transport.listing([{"Path": "earlier", "Size": upstream_size, "Hashes": hashes}])
+    transport.listing([listed("image")])
     assert main(["--config", str(config), "run", "camera", "--dry-run"]) == 0
     assert f"source_delete_planned={deletable}" in capfd.readouterr().out
-    assert [call.args[0] for call in command.call_args_list] == ["lsjson", "lsjson"]
+    assert [args[0] for args, _ in transport.calls] == ["lsjson", "lsjson"]
     assert (archive / "image").read_bytes() == b"img"
 
 
 def test_run__failed_delete_stops_before_next_verified_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    tmp_path: Path, transport: ScriptedRclone, capfd: pytest.CaptureFixture[str]
 ) -> None:
     archive = tmp_path / "archive"
     archive.mkdir()
@@ -135,26 +131,22 @@ def test_run__failed_delete_stops_before_next_verified_batch(
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    rows = json.dumps(
-        [
-            {"Path": name, "Size": 3, "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()}}
-            for name in names
-        ]
-    )
-    command = Mock(side_effect=[rows, rows, KeeperError("delete failed")])
-    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    rows = [listed(name) for name in names]
+    transport.listing(rows)
+    transport.listing(rows)
+    transport.queue("delete", status=1, stderr="delete failed")
     assert main(["--config", str(config), "run", "camera"]) == 1
     summary = capfd.readouterr().out
     assert "unchanged=17" in summary
     assert "source_deleted=0" in summary
     assert "failed=1" in summary
-    assert [call.args[0] for call in command.call_args_list] == ["lsjson", "lsjson", "delete"]
-    assert command.call_args.kwargs["input_text"].splitlines() == names[:16]
+    assert [args[0] for args, _ in transport.calls] == ["lsjson", "lsjson", "delete"]
+    assert transport.calls[-1][1] == "".join(f"{name}\n" for name in names[:16])
     assert all((archive / name).read_bytes() == b"img" for name in names)
 
 
 def test_run__malformed_provider_checksum_cannot_publish_or_delete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+    tmp_path: Path, transport: ScriptedRclone, capfd: pytest.CaptureFixture[str]
 ) -> None:
     archive = tmp_path / "out"
     archive.mkdir()
@@ -164,39 +156,33 @@ def test_run__malformed_provider_checksum_cannot_publish_or_delete(
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    calls = []
-
-    def transport(*args: str, **_kwargs: object) -> str:
-        calls.append(args[0])
-        if args[0] == "lsjson":
-            return json.dumps([{"Path": "a", "Size": 3, "Hashes": {"quickxor": "a" * 40}}])
-        if args[0] == "copy":
-            (Path(args[-1]) / "a").write_bytes(b"img")
-            return ""
-        if args[0] == "hashsum":
-            return "a" * 40 + "\0trailing bytes  a"
-        raise AssertionError(f"Unexpected rclone operation {args[0]}")
-
-    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", staticmethod(transport))
+    row = {"Path": "a", "Size": 3, "Hashes": {"quickxor": "a" * 40}}
+    transport.listing([row])
+    transport.queue("copy", writes={"a": "img"})
+    transport.queue("hashsum", stdout="a" * 40 + "\0trailing bytes  a")
+    transport.listing([row])
     assert main(["--config", str(config), "run", "camera"]) == 1
     summary = capfd.readouterr().out
     assert "copied=0" in summary
     assert "source_deleted=0" in summary
     assert "failed=1" in summary
-    assert calls == ["lsjson", "copy", "hashsum", "lsjson"]
+    assert [args[0] for args, _ in transport.calls] == ["lsjson", "copy", "hashsum", "lsjson"]
     assert list(archive.iterdir()) == []
 
 
 def test_run__undated_filename_with_undecodable_byte_only_fails_that_file(
     tmp_path: Path,
-    remote: FakeRclone,
-    monkeypatch: pytest.MonkeyPatch,
+    transport: ScriptedRclone,
     capfd: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setattr("photo_keeper.command_line.Rclone", Mock(return_value=remote))
-    undated = remote.add(path="trip/\udcff.jpg", modified=None)
-    good = remote.add(path="ok.jpg", data=b"image")
+    undated = "trip/\udcff.jpg"
+    good = listed("ok.jpg", b"image") | {"ModTime": "2025-06-15T12:00:00Z"}
+    rows = [listed(undated), good]
+    transport.listing(rows)
+    transport.queue("copy", writes={"ok.jpg": "image"})
+    transport.listing(rows)
+    transport.queue("delete")
     archive = tmp_path / "out"
     archive.mkdir()
     config = tmp_path / "chain.toml"
@@ -211,9 +197,8 @@ def test_run__undated_filename_with_undecodable_byte_only_fails_that_file(
     assert "source_deleted=1" in summary
     assert "failed=2" in summary
     assert "No usable date" in caplog.text
-    assert str(undated.path) in caplog.text
-    assert remote.removed == [good.path]
-    assert remote.entries == [undated]
+    assert undated in caplog.text
+    assert transport.calls[-1][1] == "ok.jpg\n"
     assert (archive / "2025/ok.jpg").read_bytes() == b"image"
 
 
@@ -229,7 +214,7 @@ def test_run__undated_filename_with_undecodable_byte_only_fails_that_file(
 def test_run__same_size_upstream_hashes_are_read_once_in_listing_order(  # noqa: PLR0913
     *,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    transport: ScriptedRclone,
     capfd: pytest.CaptureFixture[str],
     third_hash: dict[str, str],
     kinds: list[str],
@@ -247,26 +232,20 @@ def test_run__same_size_upstream_hashes_are_read_once_in_listing_order(  # noqa:
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    upstream = [
+    upstream: list[dict[str, object]] = [
         {"Path": "one", "Size": 3, "Hashes": {"quickxor": "0" * 40}},
         {"Path": "two", "Size": 3, "Hashes": {"quickxor": "1" * 40}},
         {"Path": "three", "Size": 3, "Hashes": third_hash},
         {"Path": "four", "Size": 3, "Hashes": {"mailru": "4" * 40}},
     ]
-    listed = [
-        {"Path": "image", "Size": 3, "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()}}
-    ]
-    hashed = []
-
-    def transport(*args: str) -> str:
-        if args[0] == "lsjson":
-            return json.dumps(upstream if args[-1] == "cloud:first" else listed)
-        assert args[0] == "hashsum"
-        assert Path(args[-1]) == archive / "image"
-        hashed.append(args[1])
-        return {"quickxor": "2" * 40, "mailru": "3" * 40}[args[1]] + "  image"
-
-    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", staticmethod(transport))
+    transport.listing(upstream)
+    transport.listing([listed("image")])
+    for kind in kinds:
+        transport.queue(
+            "hashsum", stdout={"quickxor": "2" * 40, "mailru": "3" * 40}[kind] + "  image"
+        )
     assert main(["--config", str(config), "run", "camera", "--dry-run"]) == 0
     assert f"source_delete_planned={planned}" in capfd.readouterr().out
-    assert hashed == kinds
+    assert [args[1:] for args, _ in transport.calls if args[0] == "hashsum"] == [
+        [kind, "--", str(archive / "image")] for kind in kinds
+    ]

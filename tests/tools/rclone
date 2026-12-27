@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""A scripted transport for CLI tests. Each process consumes one expected operation."""
+
+import json
+import sys
+from pathlib import Path
+
+directory = Path(__file__).parent
+history = directory / "calls.jsonl"
+count = len(history.read_text().splitlines()) if history.exists() else 0
+args = sys.argv[1:]
+manifest = sys.stdin.buffer.read().decode("utf-8", "surrogateescape") if "--files-from-raw" in args else None
+with history.open("a") as out:
+    out.write(json.dumps([args, manifest]) + "\n")
+step = json.loads((directory / "steps.json").read_text())[count]
+if args[0] != step["op"]:
+    sys.exit(f"expected {step['op']}, got {args}")
+for name, data in step.get("writes", {}).items():
+    target = Path(args[-1]) / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data.encode())
+sys.stdout.write(step.get("stdout", ""))
+sys.stderr.write(step.get("stderr", ""))
+sys.exit(step.get("status", 0))
