@@ -21,4 +21,4 @@ Name the test by appending the exact method name to `test_`. For a specific case
 | `remote_plan` | `test_remote_plan` | `test_remote_plan__half_open_interval` |
 | `_window_bounds` | `test__window_bounds` | `test__window_bounds__rejects_missing_end` |
 
-For example, `test_open_lock__rejects_symlink` exercises the lock primitive with a real symlink and checks the resulting error.
+For example, `test_open_lock__refuses_symlink` exercises the lock primitive with a real symlink and checks the resulting error.

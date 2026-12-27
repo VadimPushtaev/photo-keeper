@@ -1,7 +1,7 @@
-import PhotoKeeper.Bindings.Step.Selection
+import PhotoKeeper.Time
 import PhotoKeeper.ModifiedWindow.Lemmas
 
-namespace PhotoKeeper.Bindings
+namespace PhotoKeeper.Time
 
 theorem same_zone_compares_wall_time (a b : HostTime) (same : a.2.1 = b.2.1) :
     compareHostTime a b = some (compare a.1 b.1) := by
@@ -18,4 +18,4 @@ theorem valid_window_iff (a b : HostTime) :
       a.2.2.isSome ∧ b.2.2.isSome ∧ compareHostTime a b = some .lt := by
   cases ha : a.2.2 <;> cases hb : b.2.2 <;> simp [windowError, ha, hb]
 
-end PhotoKeeper.Bindings
+end PhotoKeeper.Time

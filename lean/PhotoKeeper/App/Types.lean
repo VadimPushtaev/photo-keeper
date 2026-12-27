@@ -1,9 +1,9 @@
 import PhotoKeeper.StepConfig
-import PhotoKeeper.Bindings.Step.Selection
+import PhotoKeeper.Time
 
 namespace PhotoKeeper.App
 
-abbrev Step := StepConfig Layout Bindings.HostTime
+abbrev Step := StepConfig Layout Time.HostTime
 
 structure Chain where
   name : String

@@ -3,8 +3,7 @@ import PhotoKeeper.ModifiedWindow
 
 namespace PhotoKeeper
 
-/-- A configured copy or organize step. Layouts may also be references into a host's
-existing layout objects. This preserves their identity when returning the outputs. -/
+/-- A configured copy or organize step with its local routes and optional time window. -/
 structure StepConfig (layout : Type := Layout) (time : Type := Int) where
   kind : String
   source : String ⊕ layout

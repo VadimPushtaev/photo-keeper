@@ -37,7 +37,7 @@ def batchMessage (rows : Array Listed) (slot count : Nat) : ByteArray := Id.run 
     r.path ++ s!" ({formatSize r.size}).".toUTF8
 
 /-- Reconstruct the fixed-offset ISO window labels from the comparison key. -/
-private def wallText (t : Bindings.HostTime) : IO String := do
+private def wallText (t : Time.HostTime) : IO String := do
   let dt ← (← LeanPy.Python.import_ "datetime").getAttr "datetime"
   let day := t.1 / 86400000000
   let clock := t.1 % 86400000000

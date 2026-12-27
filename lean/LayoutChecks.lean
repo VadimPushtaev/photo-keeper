@@ -4,8 +4,8 @@ import PhotoKeeper.App.Types.Theorems
 import PhotoKeeper.App.Workflow.Lemmas
 import PhotoKeeper.App.Workflow.Tests
 import PhotoKeeper.App.Workflow.Theorems
-import PhotoKeeper.Bindings.Step.Selection.Tests
-import PhotoKeeper.Bindings.Step.Selection.Theorems
+import PhotoKeeper.Time.Tests
+import PhotoKeeper.Time.Theorems
 import PhotoKeeper.Config.Layout.Lemmas
 import PhotoKeeper.Config.Layout.Tests
 import PhotoKeeper.Config.Layout.Theorems

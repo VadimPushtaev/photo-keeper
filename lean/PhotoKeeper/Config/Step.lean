@@ -33,13 +33,13 @@ def parseRoutes (routes : Table) (dest : Layout) (label : String) : IO (List (St
       else layout
     return (key, route)
 
-def parseWindow (v : Json) (label : String) : IO (ModifiedWindow Bindings.HostTime) := do
+def parseWindow (v : Json) (label : String) : IO (ModifiedWindow Time.HostTime) := do
   let some bounds := table? v | fail s!"{label} window requires modified_from and modified_before."
   let some a := bounds.lookup "modified_from" | fail s!"{label} window requires modified_from and modified_before."
   let some b := bounds.lookup "modified_before" | fail s!"{label} window requires modified_from and modified_before."
   unless bounds.length == 2 do fail s!"{label} window requires modified_from and modified_before."
-  let read (j : Json) : IO Bindings.HostTime := do
-    let .ok t := j.getObjValAs? Bindings.HostTime "timestamp"
+  let read (j : Json) : IO Time.HostTime := do
+    let .ok t := j.getObjValAs? Time.HostTime "timestamp"
       | fail s!"{label} window boundaries must be TOML datetimes with UTC offsets."
     return t
   return ⟨← read a, ← read b⟩
@@ -74,7 +74,7 @@ def parseStep (v : Json) (label : String) (previous : Bool) : IO App.Step := do
     let .ok n := Json.parse spelling >>= Json.getNum? | fail bad
     unless validRate n do fail bad
     return spelling
-  if let some error := Bindings.windowError window then fail s!"{label} {error}"
+  if let some error := Time.windowError window then fail s!"{label} {error}"
   return {
     kind := StepConfig.normalizeKind kind
     source

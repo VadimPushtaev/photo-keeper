@@ -1,6 +1,6 @@
 import PhotoKeeper.StepConfig
 
-namespace PhotoKeeper.Bindings
+namespace PhotoKeeper.Time
 
 /-- Wall-clock microseconds, timezone identity, and optional UTC offset in microseconds. -/
 abbrev HostTime := Int × Nat × Option Int
@@ -25,4 +25,4 @@ def windowError (window : Option (ModifiedWindow HostTime)) : Option String := d
     return "window modified_from must precede modified_before."
   none
 
-end PhotoKeeper.Bindings
+end PhotoKeeper.Time

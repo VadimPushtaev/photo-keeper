@@ -1,5 +1,5 @@
 import PhotoKeeper.Remote.Listing
-open PhotoKeeper PhotoKeeper.Remote PhotoKeeper.Bindings
+open PhotoKeeper PhotoKeeper.Remote PhotoKeeper.Time
 
 private def window : ModifiedWindow HostTime := ⟨(10, 1, some 0), (12, 1, some 0)⟩
 private def entry (time : Option HostTime) : Listed :=
