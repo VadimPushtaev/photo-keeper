@@ -45,3 +45,24 @@ def test_run__failed_batch_only_publishes_and_deletes_verified_members(
     assert (archive / "corrupt.jpg").read_bytes() == b"same size"
     assert (archive / "unknown.jpg").read_bytes() == b"partial"
     assert remote.entries == [unknown]
+
+
+def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    command = Mock(return_value='[{"Path":"a","Size":1},{"Path":"a","Size":2}]')
+    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    assert "multiple files at a" in caplog.text
+    command.assert_called_once_with(
+        "lsjson", "--files-only", "--hash", "--recursive", "--", "cloud:camera"
+    )
+    assert list(archive.iterdir()) == []
