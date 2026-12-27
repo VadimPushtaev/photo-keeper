@@ -8,6 +8,13 @@ open PhotoKeeper.Remote
 structure Archive extends Effects where
   layout : Layout
   mode : Dating
+  directories : Array Py
+
+def Archive.open (e : Effects) (layout : Layout) (mode : Dating) : Run Archive := do
+  let dirs ← if mode == .captureMonth || mode == .captureYear then
+    sequence (← e.host.getAttr "directories")
+  else pure #[]
+  return ⟨e, layout, mode, dirs⟩
 
 def Archive.target (a : Archive) (r : Listed) (file : Py) : Run Py := do
   let mut captured := none
@@ -31,8 +38,7 @@ def Archive.find (a : Archive) (r : Listed) : Run (Option Py) := do
     let (path, same) ← a.choose (← a.target r (← Py.none ())) r.size sum
     return if same then some path else none
   | .search =>
-    let dirs ← a.host.getAttr "directories"
-    for dir in ← sequence dirs do
+    for dir in a.directories do
       let preferred ← a.ask "child" #[dir, ← Py.ofBytes r.path]
       let alternate ← a.ask "alternate" #[preferred, ← Py.ofString sum.2]
       for candidate in #[preferred, alternate] do

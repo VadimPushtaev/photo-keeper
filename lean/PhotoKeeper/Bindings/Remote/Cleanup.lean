@@ -13,7 +13,7 @@ private def deleteBatch (e : Effects) (paths : Array Py) : Run Bool := do
     return false
 
 def cleanup (e : Effects) (plan : Plan) (l : Listing) (upstream : Presence) (dryRun : Bool) : Run Unit := do
-  let a : Archive := ⟨e, plan.layout, plan.mode⟩
+  let a ← Archive.open e plan.layout plan.mode
   let mut batch := #[]
   for r in ← selected e plan l do
     try

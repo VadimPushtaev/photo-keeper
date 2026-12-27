@@ -68,9 +68,12 @@ class TransferIO(ArchiveIO):
             source=self.source, paths=[decode_path(n) for n in names], target=self.staging
         )
 
+        logger.info("Verifying and filing the downloaded batch.")
+
     @staticmethod
     def batch_error(error: Exception) -> None:
         logger.warning("rclone batch reported an error: %s", error)
+        logger.info("Verifying and filing the downloaded batch.")
 
     def copied(self, name: bytes, path: Path, size: str, /) -> None:
         self.result.copied += 1

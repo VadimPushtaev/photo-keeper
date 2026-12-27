@@ -51,7 +51,7 @@ private def transfer (a : Archive) (rows : Array Listed) (number count : Nat) : 
   a.notify "end_batch"
 
 def copy (e : Effects) (plan : Plan) (l : Listing) (dryRun : Bool) : Run Unit := do
-  let a : Archive := ⟨e, plan.layout, plan.mode⟩
+  let a ← Archive.open e plan.layout plan.mode
   let rows ← pending a (← selected e plan l) dryRun
   let count := plan.batchCount rows.size
   for slot in [:count] do transfer a (plan.batch rows slot) (slot + 1) count
