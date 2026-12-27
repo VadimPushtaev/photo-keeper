@@ -79,6 +79,7 @@ def test_run__unsafe_listing_name_cannot_start_a_transfer(
     ("wire", "message"),
     [
         ("garbage", "invalid listing JSON"),
+        ('[{"Path":"a","Size":' + "1" * 5000 + "}]", "invalid listing JSON"),
         ("{}", "invalid file listing"),
         ("[null]", "invalid file listing"),
         ('[{"Path":"a","Size":true}]', "invalid size"),
@@ -93,8 +94,9 @@ def test_run__unsafe_listing_name_cannot_start_a_transfer(
     ],
 )
 def test_run__rejects_malformed_listing_before_transfers(
-    tmp_path: Path, remote: ScriptedRclone, wire: str, message: str
+    tmp_path: Path, remote: ScriptedRclone, wire: str, message: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("PYTHONINTMAXSTRDIGITS", "4300")
     config, _ = remote_config(tmp_path)
     remote.queue("lsjson", stdout=wire)
     assert message in command(config, "run", "camera", status=1).stderr
@@ -208,14 +210,17 @@ def test_run__prefers_strongest_valid_digest(tmp_path: Path, remote: ScriptedRcl
     assert counts(command(config, "run", "camera", "--dry-run"))["unchanged"] == 1
 
 
-@pytest.mark.parametrize("diagnostic", ["", "remote missing"])
+@pytest.mark.parametrize("diagnostic", ["", "remote missing", "\u00a0before\x00after\u00a0"])
 def test_run__rclone_exit_status_and_stderr(
     tmp_path: Path, remote: ScriptedRclone, diagnostic: str
 ) -> None:
     config, _ = remote_config(tmp_path)
     remote.queue("lsjson", status=7, stderr=diagnostic)
     out = command(config, "run", "camera", status=1)
-    assert f"rclone lsjson failed (exit 7){': ' if diagnostic else ''}{diagnostic}" in out.stderr
+    assert (
+        f"rclone lsjson failed (exit 7){': ' if diagnostic else ''}{diagnostic.strip()}"
+        in out.stderr
+    )
 
 
 def test_run__duplicate_diagnostic_preserves_undecodable_name(
