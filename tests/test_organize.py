@@ -67,6 +67,19 @@ def test_run__routes_preserving_bytes_nanoseconds_and_original(
     assert main(command) == 0
 
 
+def test_run__jpeg_with_only_unicode_whitespace_in_camera_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw, archive, command = organize_command(tmp_path, date_source="modified")
+    photo = raw_file(raw, "web.jpg")
+    tags = json.dumps([{"Make": "\u00a0", "Model": "\u3000"}])
+    monkeypatch.setattr(
+        "subprocess.run", Mock(return_value=subprocess.CompletedProcess([], 0, tags))
+    )
+    assert main(command) == 0
+    assert (archive / "2025/07/pics/web.jpg").read_bytes() == photo.read_bytes()
+
+
 @pytest.mark.parametrize(("name", "called"), [("photo.jpg", True), ("photo.heic", False)])
 def test_run__modified_mode_reads_only_camera_tags_when_routing_jpeg(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, called: bool
