@@ -85,7 +85,7 @@ def test_run__rechecks_a_file_when_directory_entry_type_is_unknown(
     @contextmanager
     def flaky_scan(path: str | int) -> Iterator[Iterator[os.DirEntry[str]]]:
         with scan(path) as iterator:
-            rows = []
+            rows: list[os.DirEntry[str]] = []
             for entry in iterator:
                 if entry.name in {"pic.jpg", ".photo-keeper-tmp"}:
                     proxy = Mock(wraps=entry)
