@@ -1,6 +1,6 @@
 # Finish the Photo Keeper migration to Lean
 
-This plan starts at `ace62ab`, the merge of [PR #12](https://github.com/VadimPushtaev/photo-keeper/pull/12). It describes one future implementation PR made of small, independently reviewable commits.
+This plan starts at `ace62ab`, the merge of [PR #12](https://github.com/VadimPushtaev/photo-keeper/pull/12). It records the agreed scope for [the implementation PR](https://github.com/VadimPushtaev/photo-keeper/pull/14). The shipped command boundary and its host operations are documented in [LEAN.md](LEAN.md).
 
 ## Agreed scope
 

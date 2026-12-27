@@ -2,8 +2,8 @@
 
 ## Python classes and functions
 
-- Give each application class its own small module. Group related modules into packages by responsibility, as in `local`, `remote`, and `storage`.
-- If only one class uses a helper, make it a private method of that class. When multiple classes share behavior, prefer a class that owns it and exposes public methods. For example, local and remote copies both use `FilePublisher` to publish a verified file.
+- Give each application class its own small module. Group related modules into packages by responsibility.
+- If only one class uses a helper, make it a private method of that class. When multiple classes share behavior, prefer a class that owns it and exposes public methods.
 - If a standalone function is simpler, put it in a functions-only module. Keep standalone functions and class definitions in separate files.
 - Never import a private function from another module. Call the owning class's public interface or give a genuinely shared function a public name in its own module.
 - Use keyword-only parameters for application calls with multiple arguments. Use `*` in signatures and `kw_only=True` for dataclasses. For a single argument, prefer a keyword when its name clarifies the call. Preserve positional signatures required by Python protocols or the Lean binding.
@@ -21,4 +21,4 @@ Name the test by appending the exact method name to `test_`. For a specific case
 | `remote_plan` | `test_remote_plan` | `test_remote_plan__half_open_interval` |
 | `_window_bounds` | `test__window_bounds` | `test__window_bounds__rejects_missing_end` |
 
-For example, a test of `StepConfig.remote_plan` builds the plan, runs it in preview mode with a file at the upper time bound, and asserts that the file is excluded.
+For example, `test_open_lock__rejects_symlink` exercises the lock primitive with a real symlink and checks the resulting error.
