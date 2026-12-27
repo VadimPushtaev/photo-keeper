@@ -1,6 +1,6 @@
 # Finish the Photo Keeper migration to Lean
 
-This plan starts at `ace62ab`, the merge of [PR #12](https://github.com/VadimPushtaev/photo-keeper/pull/12). It describes one future implementation PR made of small, independently reviewable commits.
+This plan starts at `ace62ab`, the merge of [PR #12](https://github.com/VadimPushtaev/photo-keeper/pull/12). It records the agreed scope for [the implementation PR](https://github.com/VadimPushtaev/photo-keeper/pull/14). The shipped command boundary and its host operations are documented in [LEAN.md](LEAN.md).
 
 ## Agreed scope
 
@@ -19,8 +19,8 @@ The plan starts with the existing toolchain. Python declares zero third-party ru
 | Capability | First implementation to evaluate |
 |---|---|
 | Read TOML | Try `Lake.Toml.loadToml` from the pinned Lean toolchain. Compare results with Python’s `tomllib`, including dates and invalid input, and verify the installed wheel can load the parser. |
-| Compute content digests | Keep the current `hashlib` primitives and rclone’s provider-specific `hashsum` available. Lean can choose the algorithm and own Dropbox block handling. A maintained Lean binding to OpenSSL’s libcrypto is one hypothetical way to remove that adapter. [Local digests](src/photo_keeper/storage/local_storage.py) · [Provider digests](src/photo_keeper/storage/remote_checksum_storage.py) |
-| Lock and publish files | Test Lean’s `IO.FS.Handle.tryLock` against a lock held by the old Python release. Check no-follow opens, hard-link publication and fsync separately. The existing `os` and `fcntl` calls can supply individual operations if a gap is demonstrated. [Run locks](src/photo_keeper/locking/run_locks.py) · [Publisher](src/photo_keeper/storage/file_publisher.py) |
+| Compute content digests | Keep the current `hashlib` primitives and rclone’s provider-specific `hashsum` available. Lean can choose the algorithm and own Dropbox block handling. A maintained Lean binding to OpenSSL’s libcrypto is one hypothetical way to remove that adapter. [Local digests](https://github.com/VadimPushtaev/photo-keeper/blob/ace62ab1c71cfe8996be7d4e04a21dea734ffda9/src/photo_keeper/storage/local_storage.py) · [Provider digests](https://github.com/VadimPushtaev/photo-keeper/blob/ace62ab1c71cfe8996be7d4e04a21dea734ffda9/src/photo_keeper/storage/remote_checksum_storage.py) |
+| Lock and publish files | Test Lean’s `IO.FS.Handle.tryLock` against a lock held by the old Python release. Check no-follow opens, hard-link publication and fsync separately. The existing `os` and `fcntl` calls can supply individual operations if a gap is demonstrated. [Run locks](https://github.com/VadimPushtaev/photo-keeper/blob/ace62ab1c71cfe8996be7d4e04a21dea734ffda9/src/photo_keeper/locking/run_locks.py) · [Publisher](https://github.com/VadimPushtaev/photo-keeper/blob/ace62ab1c71cfe8996be7d4e04a21dea734ffda9/src/photo_keeper/storage/file_publisher.py) |
 
 Use the existing toolchain wherever it meets the requirements. The implementation may add and install any dependency the migration needs. For each addition, document which operation needs it and whether it is used only at build time, bundled in the wheel, or installed separately on the cron host. Verify the resulting wheel in the clean-install test.
 
@@ -51,7 +51,7 @@ Start the implementation PR with tests that pass against the released revision. 
 | Config, commands and interrupts | [CLI](tests/test_cli.py), [configuration](tests/test_config.py), [time windows](tests/test_window.py) | Compare legacy and explicit step configurations, first-error precedence, disabled and unknown chains, `login` with and without a config, and exit statuses 0/1/2/130. |
 | Local organization and publication | [organize](tests/test_organize.py), [storage](tests/unit/test_storage.py), [hashing](tests/test_hashing.py) | Check capture/mtime fallback, camera and route selection, nested routes, timestamp preservation, long names, existing alternate names, and a concurrent publisher. A source change while staging must leave the archive and source safe. |
 | Ordered cleanup across steps | [steps](tests/test_steps.py), [remote CLI](tests/test_remote_cli.py), [integration](tests/test_integration.py) | Exercise a remote → local → previous-output chain in preview, live run and retry. Change upstream evidence between copy and cleanup. Assert uncertain evidence keeps the source, verified successes can survive a partial batch, and a cleanup failure stops later cleanup steps. |
-| Locks and operating-system behavior | [locking](tests/unit/test_locking.py), [integration](tests/test_integration.py) | Use separate processes to exercise overlapping deletes, compatible publishers, a live record from the old version, an abandoned record and Ctrl-C. Check lock and staging cleanup and that a subsequent run succeeds. |
+| Locks and operating-system behavior | [locking](https://github.com/VadimPushtaev/photo-keeper/blob/ace62ab1c71cfe8996be7d4e04a21dea734ffda9/tests/unit/test_locking.py), [integration](tests/test_integration.py) | Use separate processes to exercise overlapping deletes, compatible publishers, a live record from the old version, an abandoned record and Ctrl-C. Check lock and staging cleanup and that a subsequent run succeeds. |
 
 ## Sequence for the implementation PR
 

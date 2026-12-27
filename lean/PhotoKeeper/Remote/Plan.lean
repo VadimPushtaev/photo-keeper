@@ -5,7 +5,7 @@ namespace PhotoKeeper.Remote
 structure Plan where
   layout : Layout
   mode : Dating
-  window : Option (ModifiedWindow Bindings.HostTime)
+  window : Option (ModifiedWindow Time.HostTime)
   batchSize : Nat
 
 def Plan.batchCount (p : Plan) (count : Nat) := (count + p.batchSize - 1) / p.batchSize

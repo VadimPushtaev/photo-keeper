@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+"""Read fixture EXIF tags indexed by the original basename."""
+import json
+import sys
+from pathlib import Path
+
+records = json.loads(Path(__file__).with_name("tags.json").read_text())
+print(json.dumps([records.get(Path(sys.argv[-1]).name, {})]))

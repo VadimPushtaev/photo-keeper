@@ -10,7 +10,7 @@ private def fixture : FileSystem where
     else if path == "photos/2024" && pattern == "[0-9]{2}" then pure #[("12", none)]
     else throw .host
 
-def main : IO Unit := do
+def PhotoKeeper.Layout.testFolders : IO Unit := do
   let layout : PhotoKeeper.Layout := ⟨[("photos", "photos"), ("{year}", "{year}"),
     ("{month}", "{month}")], none⟩
   let .ok rows ← (folders layout fixture).toBaseIO | throw <| IO.userError "walk failed"

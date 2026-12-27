@@ -1,19 +1,12 @@
 import hashlib
 import shutil
-from dataclasses import replace
-from datetime import datetime
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from photo_keeper.chain.runner import ChainRunner
-from photo_keeper.config.chain_config import ChainConfig
-from photo_keeper.config.config_error import ConfigError
-from photo_keeper.config.config_loader import ConfigLoader
-from photo_keeper.config.step_config import StepConfig
-from photo_keeper.layout import Layout
-from photo_keeper.remote.rclone import Rclone
-from tests.fake_rclone import FakeRclone
+from tests.config_command import command, counts, listed, rejected
+from tests.scripted_rclone import ScriptedRclone
 
 BOUNDS = "modified_from = 2025-05-01T00:00:00+03:00, modified_before = 2025-07-01T00:00:00+03:00"
 REMOTE = 'from = { rclone = "cloud:Camera Uploads" }'
@@ -21,7 +14,7 @@ REMOTE = 'from = { rclone = "cloud:Camera Uploads" }'
 
 def configure(
     root: Path, *, source: str = REMOTE, bounds: str = BOUNDS, delete: bool = False
-) -> ChainConfig:
+) -> Path:
     path = root / "config.toml"
     path.write_text(
         '[[chains]]\nname = "window"\nenabled = true\n'
@@ -29,7 +22,7 @@ def configure(
         f'{source}\nto = "{root}/{{year}}/raw"\ndate_source = "modified"\n'
         f"delete_source = {str(delete).lower()}\nwindow = {{ {bounds} }}\n",
     )
-    return ConfigLoader.load(path).chains[0]
+    return path
 
 
 @pytest.mark.parametrize(
@@ -45,17 +38,18 @@ def configure(
     ],
 )
 def test_window_requires_ordered_offset_datetimes(tmp_path: Path, bounds: str, reason: str) -> None:
-    with pytest.raises(ConfigError, match=reason):
-        configure(tmp_path, bounds=bounds)
+    rejected(configure(tmp_path, bounds=bounds), reason)
 
 
 def test_window_rejects_local_sources(tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match=r"requires a copy step with from\.rclone"):
-        configure(tmp_path, source=f'from = {{ local = "{tmp_path}/input" }}')
+    rejected(
+        configure(tmp_path, source=f'from = {{ local = "{tmp_path}/input" }}'),
+        r"requires a copy step with from\.rclone",
+    )
 
 
 def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(
-    tmp_path: Path, remote: FakeRclone, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chain = configure(tmp_path)
     stamps = {
@@ -66,86 +60,86 @@ def test_preview_and_copy_agree_on_window_and_repeats_skip_verified_files(
         "end.jpg": "2025-07-01T00:00:00+03:00",
         "unknown.jpg": None,
     }
-    for name, stamp in stamps.items():
-        remote.add(path=name, modified=datetime.fromisoformat(stamp) if stamp else None)
-    with caplog.at_level("INFO"):
-        preview = ChainRunner(client=remote).run(chain=chain, dry_run=True)
-    assert preview.planned == 3
-    assert "3 eligible, 2 outside, 1 without a modification time" in caplog.text
-    assert not remote.downloads
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+    rows = [listed(name, name, stamp) for name, stamp in stamps.items()]
+    transport.listing(rows)
+    preview = command(chain, "run", "window", "--dry-run")
+    assert counts(preview)["planned"] == 3
+    assert "3 eligible, 2 outside, 1 without a modification time" in preview.stderr
+    assert len(transport.calls) == 1
     assert not (tmp_path / "2025").exists()
 
-    run = ChainRunner(client=remote).run(chain=chain)
-    assert run.copied == 3
-    assert not run.failed
-    assert {path for _, path in remote.downloads} == {
-        Path("start.jpg"),
-        Path("naive-start.jpg"),
-        Path("sub/end-minus-one.jpg"),
-    }
-    repeat = ChainRunner(client=remote).run(chain=chain)
-    assert repeat.unchanged == 3
-    assert repeat.copied == 0
-    assert len(remote.downloads) == 3
+    names = ["start.jpg", "naive-start.jpg", "sub/end-minus-one.jpg"]
+    transport.listing(rows)
+    transport.queue("copy", writes={name: name for name in names})
+    assert counts(command(chain, "run", "window"))["copied"] == 3
+    assert transport.calls[-1][1] == "".join(f"{name}\n" for name in names)
+    transport.listing(rows)
+    result = counts(command(chain, "run", "window"))
+    assert (result["unchanged"], result["copied"]) == (3, 0)
+    assert len(transport.calls) == 4
 
 
 def test_source_cleanup_leaves_even_verified_files_outside_window(
-    tmp_path: Path, remote: FakeRclone
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
     chain = configure(tmp_path, delete=True)
-    content = b"already backed up"
+    rows = []
     for name, stamp in [
         ("eligible.jpg", "2025-06-01T00:00:00+03:00"),
         ("excluded.jpg", "2025-07-01T00:00:00+03:00"),
     ]:
-        remote.add(path=name, data=content, modified=datetime.fromisoformat(stamp))
+        rows.append(listed(name, "already backed up", stamp))
         path = tmp_path / "2025/raw" / name
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    assert ChainRunner(client=remote).run(chain=chain, dry_run=True).source_delete_planned == 1
-    assert not remote.removed
-    assert ChainRunner(client=remote).run(chain=chain).source_deleted == 1
-    assert remote.removed == [Path("eligible.jpg")]
+        path.write_text("already backed up")
+    transport.listing(rows)
+    assert counts(command(chain, "run", "window", "--dry-run"))["source_delete_planned"] == 1
+    assert len(transport.calls) == 1
+    transport.listing(rows)
+    transport.listing(rows)
+    transport.queue("delete")
+    assert counts(command(chain, "run", "window"))["source_deleted"] == 1
+    assert transport.calls[-1][1] == "eligible.jpg\n"
 
 
 def test_filtered_remote_still_protects_earlier_source_during_later_cleanup(
-    tmp_path: Path, remote: FakeRclone
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     chain = configure(tmp_path)
-    content = b"file from an earlier import"
-    remote.add(
-        path="excluded.jpg",
-        data=content,
-        modified=datetime.fromisoformat("2025-07-01T00:00:00+03:00"),
+    chain.write_text(
+        chain.read_text() + '[[chains.steps]]\ntype="sort"\nfrom="previous"\n'
+        f'to="{tmp_path}/archive"\ndate_source="modified"\ndelete_source=true\n'
     )
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+    content = "file from an earlier import"
+    rows = [listed("excluded.jpg", content, "2025-07-01T00:00:00+03:00")]
+    transport.listing(rows)
+    transport.listing(rows)
     raw = tmp_path / "2025/raw/excluded.jpg"
     raw.parent.mkdir(parents=True)
-    raw.write_bytes(content)
-    sort = StepConfig(
-        kind="sort",
-        source="previous",
-        destination=Layout(tmp_path / "archive"),
-        date_source="modified",
-        delete_source=True,
-    )
-    result = ChainRunner(client=remote).run(chain=replace(chain, steps=(*chain.steps, sort)))
-    assert result.sorted == 1
-    assert result.raw_deleted == 0
-    assert raw.read_bytes() == content
-    assert (tmp_path / "archive/excluded.jpg").read_bytes() == content
+    raw.write_text(content)
+    result = counts(command(chain, "run", "window"))
+    assert result["sorted"] == 1
+    assert result["raw_deleted"] == 0
+    assert raw.read_text() == content
+    assert (tmp_path / "archive/excluded.jpg").read_text() == content
 
 
-def test_mailru_hash_mismatch_prevents_publication(tmp_path: Path, remote: FakeRclone) -> None:
+def test_mailru_hash_mismatch_prevents_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     chain = configure(tmp_path)
-    remote.add(
-        path="bad.jpg",
-        data=b"stray",
-        checksum=("mailru", b"other".ljust(20, b"\0").hex()),
-        modified=datetime.fromisoformat("2025-06-01T00:00:00+03:00"),
-    )
-    result = ChainRunner(client=remote).run(chain=chain)
-    assert result.failed == 1
-    assert result.copied == 0
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+    row = listed("bad.jpg", "stray", "2025-06-01T00:00:00+03:00")
+    row["Hashes"] = {"mailru": b"other".ljust(20, b"\0").hex()}
+    transport.listing([row])
+    transport.queue("copy", writes={"bad.jpg": "stray"})
+    transport.queue("hashsum", stdout=b"stray".ljust(20, b"\0").hex() + "  bad.jpg")
+    result = counts(command(chain, "run", "window", status=1))
+    assert result["failed"] == 1
+    assert result["copied"] == 0
     assert not (tmp_path / "2025/raw/bad.jpg").exists()
 
 
@@ -161,4 +155,24 @@ def test_installed_rclone_computes_mailru_hashes(tmp_path: Path) -> None:
                 b"mrCloud" + content + str(len(content)).encode(), usedforsecurity=False
             ).hexdigest()
         )
-        assert Rclone(config_file=Path("/dev/null")).hashsum(kind="mailru", path=path) == expected
+        result = subprocess.run(  # noqa: S603 -- Known executable and fixture path.
+            ["rclone", "--config", "/dev/null", "hashsum", "mailru", "--", str(path)],  # noqa: S607
+            check=True,
+            text=True,
+            capture_output=True,
+        )
+        assert result.stdout.split()[0] == expected
+
+
+def test_run__one_microsecond_window_at_the_last_representable_instant(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    start, stop = "9999-12-31T23:59:59.999998", "9999-12-31T23:59:59.999999Z"
+    path = configure(tmp_path, bounds=f"modified_from={start}Z, modified_before={stop}")
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+    transport.listing([listed("included.jpg", "one", start), listed("excluded.jpg", "two", stop)])
+    result = command(path, "run", "window", "--dry-run")
+    assert counts(result)["planned"] == 1
+    assert "included.jpg" in result.stderr
+    assert "excluded.jpg" not in result.stderr

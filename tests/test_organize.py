@@ -1,54 +1,39 @@
+import hashlib
+import json
 import os
 import shutil
-from dataclasses import replace
-from datetime import UTC, date, datetime
+import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, BinaryIO
+from typing import BinaryIO
 from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper.chain.runner import ChainRunner
-from photo_keeper.config.chain_config import ChainConfig
-from photo_keeper.config.deletion_config import DeletionConfig
-from photo_keeper.errors import KeeperError
-from photo_keeper.local.cleanup import LocalCleanup
-from photo_keeper.local.step_processor import LocalStepProcessor
-from photo_keeper.media.media_info import MediaInfo
-from photo_keeper.media.media_reader import MediaReader
-from tests.listed_file import RemoteFile
-from tests.listing_helpers import listing, presence
-
-if TYPE_CHECKING:
-    from photo_keeper._lean_runtime.library import Listing
-from tests.fake_rclone import FakeRclone, FileMetadata
+from photo_keeper.cli import main
+from tests.local_cli import legacy_command, organize_command
+from tests.scripted_rclone import ScriptedRclone
 
 
 @pytest.fixture
-def monthly(chain: ChainConfig, monkeypatch: pytest.MonkeyPatch) -> ChainConfig:
-    monkeypatch.setattr(
-        MediaReader, "read", lambda _: MediaInfo(capture_date=None, has_camera=False)
-    )
-    return replace(chain, sort_by_month=True)
+def transport(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ScriptedRclone:
+    return ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
 
 
-def phone(chain: ChainConfig, year: int = 2025) -> Path:
-    assert chain.destination is not None
-    return chain.destination / f"{year:04d}/phone"
-
-
-def raw_file(
-    chain: ChainConfig,
-    name: str = "picture.heic",
-    data: bytes = b"original photo",
-    *,
-    year: int = 2025,
-) -> Path:
-    path = phone(chain, year) / "__raw__" / name
+def raw_file(root: Path, name: str = "picture.heic", data: bytes = b"media") -> Path:
+    path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    os.utime(path, (1752170400, 1752170400))  # July 2025 in UTC.
+    os.utime(path, ns=(1752170400123456789, 1752170400123456789))
     return path
+
+
+def entry(name: str = "photo.heic", data: bytes = b"media") -> dict[str, object]:
+    return {
+        "Path": name,
+        "Size": len(data),
+        "ModTime": "2025-06-15T12:00:00Z",
+        "Hashes": {"sha256": hashlib.sha256(data).hexdigest()},
+    }
 
 
 @pytest.mark.parametrize(
@@ -58,341 +43,244 @@ def raw_file(
         ("photo.jpg", True, "photo.jpg"),
         ("download.JPEG", False, "pics/download.JPEG"),
         ("nested/download.jpg", False, "pics/nested/download.jpg"),
-        ("screen.PNG", True, "screenshot/screen.PNG"),
+        ("screen.PNG", True, "screen/screen.PNG"),
         ("clip.MOV", False, "video/clip.MOV"),
+        ("clip.m\u212av", False, "video/clip.m\u212av"),
         ("clip.mp4", False, "video/clip.mp4"),
         ("sidecar.xmp", False, "sidecar.xmp"),
         ("download.webp", False, "download.webp"),
     ],
 )
-def test_sort_classifies_and_preserves_original_bytes_and_mtime(  # noqa: PLR0913 -- fixtures and cases
-    *,
-    remote: FakeRclone,
-    monthly: ChainConfig,
-    monkeypatch: pytest.MonkeyPatch,
-    name: str,
-    camera: bool,
-    expected: str,
+def test_run__routes_preserving_bytes_nanoseconds_and_original(
+    *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, camera: bool, expected: str
 ) -> None:
-    raw = raw_file(monthly, name, b"unchanged bytes including motion video if present")
+    raw, archive, command = organize_command(tmp_path)
+    photo = raw_file(raw, name)
+    tags = {"DateTimeOriginal": "2025:08:31", "Model": "Nikon" if camera else ""}
     monkeypatch.setattr(
-        MediaReader, "read", lambda _: MediaInfo(capture_date=date(2025, 8, 31), has_camera=camera)
+        "subprocess.run", Mock(return_value=subprocess.CompletedProcess([], 0, json.dumps([tags])))
     )
-    result = ChainRunner(client=remote).run(chain=monthly)
-    dest = phone(monthly) / "08" / expected
-    assert result.sorted == 1
-    assert dest.read_bytes() == raw.read_bytes()
-    assert dest.stat().st_mtime_ns == raw.stat().st_mtime_ns
-    assert dest.stat().st_ino != raw.stat().st_ino
-    repeat = ChainRunner(client=remote).run(chain=monthly)
-    assert (repeat.sorted, repeat.sort_unchanged) == (0, 1)
+    assert main(command) == 0
+    destination = archive / "2025/08" / expected
+    assert destination.read_bytes() == photo.read_bytes()
+    assert destination.stat().st_mtime_ns == photo.stat().st_mtime_ns
+    assert destination.stat().st_ino != photo.stat().st_ino
+    assert main(command) == 0
 
 
-@pytest.mark.parametrize("source", ["capture", "modified"])
-def test_month_falls_back_to_utc_modified_date(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch, source: str
+def test_run__jpeg_with_only_unicode_whitespace_in_camera_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    raw_file(monthly, year=2024)
-    metadata = date(2024, 3, 1) if source == "modified" else None
-    reader = Mock(return_value=MediaInfo(capture_date=metadata, has_camera=False))
-    monkeypatch.setattr(MediaReader, "read", reader)
-    result = ChainRunner(client=remote).run(chain=replace(monthly, date_source=source))
-    assert result.sorted == 1
-    assert (phone(monthly, 2024) / "07/picture.heic").is_file()
-    if source == "modified":
-        reader.assert_not_called()
-
-
-def test_jpeg_camera_flag_is_checked_in_modified_mode(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    raw_file(monthly, "camera.jpg")
+    raw, archive, command = organize_command(tmp_path, date_source="modified")
+    photo = raw_file(raw, "web.jpg")
+    tags = json.dumps([{"Make": "\u00a0", "Model": "\u3000"}])
     monkeypatch.setattr(
-        MediaReader, "read", lambda _: MediaInfo(capture_date=date(2019, 1, 1), has_camera=True)
+        "subprocess.run", Mock(return_value=subprocess.CompletedProcess([], 0, tags))
     )
-    ChainRunner(client=remote).run(chain=replace(monthly, date_source="modified"))
-    assert (phone(monthly) / "07/camera.jpg").is_file()
+    assert main(command) == 0
+    assert (archive / "2025/07/pics/web.jpg").read_bytes() == photo.read_bytes()
 
 
-def test_month_conflict_keeps_both_distinct_files(remote: FakeRclone, monthly: ChainConfig) -> None:
-    raw = raw_file(monthly)
-    existing = phone(monthly) / "07/picture.heic"
-    existing.parent.mkdir()
-    existing.write_bytes(b"other")
-    assert ChainRunner(client=remote).run(chain=monthly).sorted == 1
-    (alternate,) = existing.parent.glob("picture--*.heic")
-    assert alternate.read_bytes() == raw.read_bytes()
-    assert existing.read_bytes() == b"other"
-    assert ChainRunner(client=remote).run(chain=monthly).sorted == 0
-
-
-def test_archive_symlink_is_not_followed(
-    remote: FakeRclone, monthly: ChainConfig, tmp_path: Path
+@pytest.mark.parametrize(("name", "called"), [("photo.jpg", True), ("photo.heic", False)])
+def test_run__modified_mode_reads_only_camera_tags_when_routing_jpeg(
+    *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, called: bool
 ) -> None:
-    raw = raw_file(monthly)
+    raw, archive, command = organize_command(tmp_path, date_source="modified")
+    raw_file(raw, name)
+    process = Mock(
+        return_value=subprocess.CompletedProcess(
+            [], 0, '[{"Make":"Nikon","DateTimeOriginal":"2019:01:01"}]'
+        )
+    )
+    monkeypatch.setattr("subprocess.run", process)
+    assert main(command) == 0
+    assert process.called == called
+    assert (archive / "2025/07" / name).is_file()
+
+
+def test_run__archive_symlink_is_never_followed(tmp_path: Path) -> None:
+    raw, archive, command = organize_command(tmp_path, date_source="modified", delete=True)
+    photo = raw_file(raw)
     outside = tmp_path / "outside"
     outside.mkdir()
-    (phone(monthly) / "07").symlink_to(outside)
-    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
-    assert result.failed == 1
-    assert raw.exists()
-    assert list(outside.iterdir()) == []
+    (archive / "2025").symlink_to(outside)
+    assert main(command) == 1
+    assert photo.is_file()
+    assert not list(outside.iterdir())
 
 
-def test_raw_symlinks_are_skipped(remote: FakeRclone, monthly: ChainConfig, tmp_path: Path) -> None:
-    raw = raw_file(monthly)
-    (raw.parent / "another.heic").symlink_to(raw)
-    folder = tmp_path / "private"
-    folder.mkdir()
-    (folder / "outside.heic").write_bytes(b"elsewhere")
-    (raw.parent / "folder").symlink_to(folder)
-    assert ChainRunner(client=remote).run(chain=monthly).sorted == 1
-    assert list((phone(monthly) / "07").iterdir()) == [phone(monthly) / "07/picture.heic"]
+def test_run__skips_symlink_files_and_directories(tmp_path: Path) -> None:
+    raw, archive, command = organize_command(tmp_path, date_source="modified")
+    photo = raw_file(raw)
+    (raw / "other.heic").symlink_to(photo)
+    (raw / "elsewhere").symlink_to(tmp_path)
+    assert main(command) == 0
+    assert list((archive / "2025/07").iterdir()) == [archive / "2025/07" / photo.name]
 
 
-def test_changed_input_does_not_publish_or_delete(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
+def test_run__source_changed_during_copy_preserves_source_and_cleans_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    raw = raw_file(monthly)
+    raw, archive, command = organize_command(tmp_path, date_source="modified", delete=True)
+    photo = raw_file(raw)
     original = shutil.copyfileobj
 
-    def change_before_copy(src: BinaryIO, dest: BinaryIO, length: int) -> None:
-        raw.write_bytes(b"new raw content")
+    def change(src: BinaryIO, dest: BinaryIO, length: int) -> None:
+        photo.write_bytes(b"edited")
         original(src, dest, length)
 
-    monkeypatch.setattr(shutil, "copyfileobj", change_before_copy)
-    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
-    assert result.failed == 1
-    assert raw.read_bytes() == b"new raw content"
-    assert not list((phone(monthly) / "07").iterdir())
+    monkeypatch.setattr(shutil, "copyfileobj", change)
+    assert main(command) == 1
+    assert photo.read_bytes() == b"edited"
+    assert not list((archive / "2025/07").iterdir())
 
 
 @pytest.mark.parametrize(
-    ("delete", "source_left", "raw_left"),
+    ("source", "raw"), [(False, False), (True, False), (False, True), (True, True)]
+)
+def test_run__legacy_deletion_flags_and_terminal_archive(
+    *,
+    tmp_path: Path,
+    transport: ScriptedRclone,
+    capfd: pytest.CaptureFixture[str],
+    source: bool,
+    raw: bool,
+) -> None:
+    phone, command = legacy_command(tmp_path, source=source, raw=raw)
+    row = entry()
+    transport.listing([row])
+    transport.queue("copy", writes={"photo.heic": "media"})
+    if source:
+        transport.listing([row])
+        transport.queue("delete")
+    if raw:
+        transport.listing([] if source else [row])
+    assert main(command) == 0
+    out = capfd.readouterr().out
+    assert f"source_deleted={int(source)}, raw_deleted={int(source and raw)}" in out
+    assert (phone / "__raw__/photo.heic").exists() == (not (source and raw))
+    assert (phone / "06/photo.heic").read_bytes() == b"media"
+    if source:
+        assert any(
+            manifest == "photo.heic\n" for args, manifest in transport.calls if args[0] == "delete"
+        )
+
+
+def test_run__raw_output_is_terminal_without_organize(
+    tmp_path: Path, transport: ScriptedRclone
+) -> None:
+    phone, command = legacy_command(tmp_path, source=True, raw=True, sort=False)
+    transport.listing([entry()])
+    transport.queue("copy", writes={"photo.heic": "media"})
+    transport.listing([entry()])
+    transport.queue("delete")
+    assert main(command) == 0
+    assert (phone / "__raw__/photo.heic").read_bytes() == b"media"
+
+
+@pytest.mark.parametrize(
+    ("upstream", "retained"),
     [
-        (DeletionConfig(), True, True),
-        (DeletionConfig(source=True), False, True),
-        (DeletionConfig(raw=True), True, True),
-        (DeletionConfig(source=True, raw=True, archive=True), False, False),
+        ({"Path": "PICTURE.HEIC", "Size": 1}, True),
+        (entry("renamed", b"media"), True),
+        ({"Path": "renamed", "Size": 5}, True),
+        ({"Path": "renamed", "Size": -1}, True),
+        ({"Path": "renamed", "Size": 5, "Hashes": {"md5": "1" * 32}}, False),
     ],
 )
-def test_cleanup_flags_are_independent_and_archive_is_terminal(
-    *,
-    remote: FakeRclone,
-    monthly: ChainConfig,
-    delete: DeletionConfig,
-    source_left: bool,
-    raw_left: bool,
+def test_run__fresh_listing_decides_local_cleanup(
+    *, tmp_path: Path, transport: ScriptedRclone, upstream: dict[str, object], retained: bool
 ) -> None:
-    remote.add(path="image.heic", data=b"media")
-    monthly = replace(monthly, delete=delete)
-    result = ChainRunner(client=remote).run(chain=monthly)
-    phone_dir = phone(monthly)
-    assert result.failed == 0
-    assert (result.copied, result.sorted) == (1, 1)
-    assert result.source_deleted == int(not source_left)
-    assert result.raw_deleted == int(not raw_left)
-    assert (phone_dir / "06/__raw__/image.heic").exists() is False
-    assert (phone_dir / "__raw__/image.heic").exists() == raw_left
-    assert bool(remote.entries) is source_left
-    archive = phone_dir / "06/image.heic"
-    assert archive.read_bytes() == b"media"
-    again = ChainRunner(client=remote).run(chain=monthly)
-    assert again.sorted == 0
-    assert archive.read_bytes() == b"media"
-
-
-def test_raw_is_terminal_if_month_sort_is_disabled(remote: FakeRclone, chain: ChainConfig) -> None:
-    remote.add(path="picture.heic", data=b"photo")
-    chain = replace(chain, delete=DeletionConfig(source=True, raw=True, archive=True))
-    result = ChainRunner(client=remote).run(chain=chain)
-    assert result.source_deleted == 1
-    assert result.raw_deleted == 0
-    assert (phone(chain) / "__raw__/picture.heic").read_bytes() == b"photo"
-
-
-def test_dry_run_only_plans_actions_whose_prerequisites_currently_exist(
-    remote: FakeRclone, monthly: ChainConfig
-) -> None:
-    original = raw_file(monthly, "image.heic", b"media")
-    copy = raw_file(monthly, "source-absent.heic", b"other")
-    ChainRunner(client=remote).run(chain=monthly)
-    remote.add(path="image.heic", data=b"media")
-    pending = raw_file(monthly, "month-absent.heic", b"new")
-    remote.add(path="raw-absent.heic", data=b"download")
-    monthly = replace(monthly, delete=DeletionConfig(source=True, raw=True, archive=True))
-    preview = ChainRunner(client=remote).run(chain=monthly, dry_run=True)
-    assert (preview.planned, preview.sort_planned) == (1, 1)
-    assert (preview.source_delete_planned, preview.raw_delete_planned) == (1, 1)
-    assert (preview.source_deleted, preview.raw_deleted, preview.sorted) == (0, 0, 0)
-    assert all(path.exists() for path in (original, copy, pending))
-    assert not (phone(monthly) / "07/month-absent.heic").exists()
-    assert not remote.downloads
-    assert not remote.removed
-
-
-@pytest.mark.parametrize("reason", ["same name", "same bytes", "unknown checksum", "unknown size"])
-def test_run__local_cleanup_retains_uncertain_or_present_upstream_files(
-    remote: FakeRclone, monthly: ChainConfig, reason: str
-) -> None:
-    raw = raw_file(monthly, data=b"media")
-    copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(step=organize_step)
-    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
-    options: dict[str, tuple[str, bytes, FileMetadata]] = {
-        "same name": ("picture.heic", b"different", {}),
-        "same bytes": ("other.heic", b"media", {}),
-        "unknown checksum": ("other.heic", b"maybe", {"checksum": None}),
-        "unknown size": ("other.heic", b"maybe", {"size": -1}),
-    }
-    name, content, kwargs = options[reason]
-    entry = remote.add(path=name, data=content, **kwargs)
-    assert LocalCleanup(client=remote, upstream=presence(entry)).run(
-        copies=[sorted_copy], dry_run=False
-    ) == (
-        0,
-        0,
-        0,
-    )
-    assert raw.exists()
+    phone, command = legacy_command(tmp_path, raw=True)
+    photo = raw_file(phone / "__raw__")
+    transport.listing([])
+    transport.listing([upstream])
+    assert main(command) == 0
+    assert photo.exists() == retained
+    assert (phone / "07/picture.heic").read_bytes() == b"media"
 
 
 @pytest.mark.parametrize("side", ["raw", "archive"])
-def test_raw_cleanup_requires_fresh_matching_contents(
-    remote: FakeRclone, monthly: ChainConfig, side: str
+def test_run__local_cleanup_requires_both_fresh_digests(
+    tmp_path: Path, transport: ScriptedRclone, side: str
 ) -> None:
-    raw_file(monthly, data=b"backup")
-    copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(step=organize_step)
-    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
-    getattr(sorted_copy, side).write_bytes(b"edited")
-    assert LocalCleanup(client=remote, upstream=presence()).run(
-        copies=[sorted_copy], dry_run=False
-    ) == (
-        0,
-        0,
-        1,
-    )
-    assert sorted_copy.raw.exists()
-    assert sorted_copy.archive.exists()
+    phone, command = legacy_command(tmp_path, raw=True)
+    photo = raw_file(phone / "__raw__")
+    archived = phone / "07/picture.heic"
+    changed = photo if side == "raw" else archived
+    transport.listing([])
+    transport.queue("lsjson", stdout="[]", changes={str(changed): "other"})
+    assert main(command) == 1
+    assert photo.is_file()
+    assert archived.is_file()
+    assert changed.read_bytes() == b"other"
 
 
-@pytest.mark.parametrize("changed", ["local", "remote"])
-def test_cloud_cleanup_checks_fresh_listing_against_output(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch, changed: str
+@pytest.mark.parametrize("side", ["raw", "remote"])
+def test_run__remote_cleanup_reads_listing_and_output_again(
+    tmp_path: Path, transport: ScriptedRclone, side: str
 ) -> None:
-    remote.add(path="photo.heic", data=b"media")
-    list_files = remote.list_files
-    raw = phone(monthly) / "__raw__/photo.heic"
-
-    def fresh_list(*, source: str, recursive: bool) -> "Listing":
-        if raw.is_file():
-            if changed == "local":
-                raw.write_bytes(b"other")
-            else:
-                remote.entries.clear()
-                remote.add(path="photo.heic", data=b"newer")
-        return list_files(source=source, recursive=recursive)
-
-    monkeypatch.setattr(remote, "list_files", fresh_list)
-    result = ChainRunner(client=remote).run(
-        chain=replace(monthly, delete=DeletionConfig(source=True))
+    phone, command = legacy_command(tmp_path, source=True)
+    raw = phone / "__raw__/photo.heic"
+    transport.listing([entry()])
+    transport.queue("copy", writes={"photo.heic": "media"})
+    transport.queue(
+        "lsjson",
+        stdout=json.dumps([entry(data=b"other" if side == "remote" else b"media")]),
+        changes={str(raw): "other"} if side == "raw" else {},
     )
-    assert result.failed == 0
-    assert result.source_deleted == 0
-    assert remote.entries
-    assert not remote.removed
-    assert raw.read_bytes() == (b"other" if changed == "local" else b"media")
+    assert main(command) == 0
+    assert [args[0] for args, _ in transport.calls] == ["lsjson", "copy", "lsjson"]
+    assert raw.read_bytes() == (b"other" if side == "raw" else b"media")
 
 
-def test_cloud_cleanup_does_not_act_on_hashless_source(
-    remote: FakeRclone, monthly: ChainConfig
+def test_run__hashless_remote_keeps_raw_and_source(
+    tmp_path: Path, transport: ScriptedRclone
 ) -> None:
-    remote.add(path="photo.heic", data=b"media", checksum=None)
-    result = ChainRunner(client=remote).run(
-        chain=replace(monthly, delete=DeletionConfig(source=True, raw=True))
-    )
-    assert result.failed == 0
-    assert result.source_deleted == result.raw_deleted == 0
-    assert remote.entries
+    phone, command = legacy_command(tmp_path, source=True, raw=True)
+    row = entry()
+    del row["Hashes"]
+    transport.listing([row])
+    transport.queue("copy", writes={"photo.heic": "media"})
+    transport.listing([row])
+    transport.listing([row])
+    assert main(command) == 0
+    assert (phone / "__raw__/photo.heic").read_bytes() == b"media"
+    assert (phone / "06/photo.heic").is_file()
+    assert all(args[0] != "delete" for args, _ in transport.calls)
 
 
-def test_cloud_cleanup_batches_only_checksum_matches(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
+def test_run__cleanup_rechecks_after_a_transfer_error(
+    tmp_path: Path, transport: ScriptedRclone
 ) -> None:
-    for index in range(3):
-        remote.add(path=f"{index}.heic", data=f"media {index}".encode())
-    unverified = remote.add(path="unverified.heic", data=b"other", checksum=None)
-    delete = Mock(wraps=remote.delete_files)
-    monkeypatch.setattr(remote, "delete_files", delete)
-    result = ChainRunner(client=remote, batch_size=2).run(
-        chain=replace(monthly, delete=DeletionConfig(source=True))
-    )
-    assert result.source_deleted == 3
-    assert [call.kwargs["paths"] for call in delete.call_args_list] == [
-        [Path("0.heic"), Path("1.heic")],
-        [Path("2.heic")],
-    ]
-    assert remote.entries == [unverified]
+    phone, command = legacy_command(tmp_path, source=True)
+    photo = raw_file(phone / "__raw__")
+    transport.listing([entry("different.heic")])
+    transport.queue("copy", status=1)
+    transport.listing([entry("different.heic")])
+    assert main(command) == 1
+    assert photo.is_file()
+    assert (phone / "07/picture.heic").is_file()
+    assert [args[0] for args, _ in transport.calls] == ["lsjson", "copy", "lsjson"]
 
 
-def test_cloud_cleanup_failure_stops_further_deletes(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
+def test_run__preview_only_plans_cleanup_with_present_prerequisites(
+    tmp_path: Path, transport: ScriptedRclone, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    remote.add(path="photo.heic", data=b"media")
-    remote.add(path="next.heic", data=b"other")
-    delete = Mock(side_effect=KeeperError("rclone error"))
-    monkeypatch.setattr(remote, "delete_files", delete)
-    result = ChainRunner(client=remote, batch_size=1).run(
-        chain=replace(monthly, delete=DeletionConfig(source=True, raw=True))
-    )
-    assert result.failed == 1
-    assert result.source_deleted == result.raw_deleted == 0
-    delete.assert_called_once_with(source=monthly.source, paths=[Path("photo.heic")])
-    assert (phone(monthly) / "__raw__/photo.heic").is_file()
-    assert (phone(monthly) / "__raw__/next.heic").is_file()
-
-
-def test_cleanup_uses_fresh_listing_before_removing_from_raw(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    raw = raw_file(monthly, data=b"media")
-    entry = RemoteFile(
-        path=Path("picture.heic"), size=5, modified=datetime(2025, 7, 10, tzinfo=UTC), checksum=None
-    )
-    listings = Mock(side_effect=[listing(), listing(entry)])
-    monkeypatch.setattr(remote, "list_files", listings)
-    result = ChainRunner(client=remote).run(chain=replace(monthly, delete=DeletionConfig(raw=True)))
-    assert result.sorted == 1
-    assert result.raw_deleted == 0
-    assert raw.exists()
-
-
-def test_raw_cleanup_accepts_same_size_when_checksums_prove_it_is_a_different_object(
-    remote: FakeRclone, monthly: ChainConfig
-) -> None:
-    raw_file(monthly, data=b"media")
-    copy_step, organize_step = monthly.resolved_steps()
-    processor = LocalStepProcessor(step=organize_step)
-    (sorted_copy,) = processor.run(sources=copy_step.outputs, dry_run=False).copies
-    other = remote.add(path="other.heic", data=b"other", checksum=("md5", "1" * 32))
-    assert LocalCleanup(client=remote, upstream=presence(other)).run(
-        copies=[sorted_copy], dry_run=False
-    ) == (
-        1,
-        0,
-        0,
-    )
-
-
-def test_cleanup_rechecks_raw_even_when_the_original_copy_phase_fails(
-    remote: FakeRclone, monthly: ChainConfig, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    raw_file(monthly)
-    remote.add(path="different.heic")
-    monkeypatch.setattr(remote, "download_batch", Mock(side_effect=KeeperError("download error")))
-    result = ChainRunner(client=remote).run(
-        chain=replace(monthly, delete=DeletionConfig(source=True))
-    )
-    assert result.failed == 1
-    assert not remote.removed
+    phone, command = legacy_command(tmp_path, source=True, raw=True)
+    raw = phone / "__raw__"
+    media = raw_file(raw, "image.heic", b"media")
+    local = raw_file(raw, "source-absent.heic", b"other")
+    pending = raw_file(raw, "month-absent.heic", b"new")
+    raw_file(phone / "07", media.name, b"media")
+    raw_file(phone / "07", local.name, b"other")
+    transport.listing([entry(media.name), entry("raw-absent.heic", b"download")])
+    assert main([*command, "--dry-run"]) == 0
+    summary = capfd.readouterr().out
+    assert "planned=1," in summary
+    assert "sort_planned=1," in summary
+    assert "source_deleted=0, raw_deleted=0," in summary
+    assert "source_delete_planned=1, raw_delete_planned=1" in summary
+    assert all(p.exists() for p in (media, local, pending))
+    assert not (phone / "07" / pending.name).exists()
+    assert [args[0] for args, _ in transport.calls] == ["lsjson"]

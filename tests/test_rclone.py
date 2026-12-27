@@ -1,144 +1,53 @@
+import hashlib
 import json
-import subprocess
-from datetime import datetime, timedelta
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper.bindings.library import library
-from photo_keeper.bindings.listings import folded_name
-from photo_keeper.config.step_config import StepConfig
-from photo_keeper.errors import KeeperError
-from photo_keeper.json_value import JsonValue
-from photo_keeper.layout import Layout
-from photo_keeper.remote.rclone import Rclone
-from tests.listing_helpers import contains, preview_listing
+from photo_keeper.cli import main
+from tests.config_command import command, counts, listed
+from tests.remote_command import remote_config
+from tests.scripted_rclone import ScriptedRclone
 
 
 @pytest.fixture
-def process(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    run = Mock(return_value=subprocess.CompletedProcess([], 0, "[]"))
-    monkeypatch.setattr(subprocess, "run", run)
-    return run
-
-
-def mock_listing(process: Mock, *entries: object) -> None:
-    process.return_value.stdout = json.dumps(entries)
-
-
-def file_entry(**changes: JsonValue) -> dict[str, JsonValue]:
-    entry: dict[str, JsonValue] = {
-        "Path": "Москва/Фото.jpg",
-        "Size": 123,
-        "ModTime": "2026-12-31T23:59:59.123456789+02:00",
-        "Hashes": {"dropbox": "A" * 64},
-    }
-    return entry | changes
+def remote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ScriptedRclone:
+    return ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
 
 
 @pytest.mark.parametrize("recursive", [False, True])
-def test_list_files__uses_named_remote(*, process: Mock, tmp_path: Path, recursive: bool) -> None:
-    config = tmp_path / "config with spaces"
-    mock_listing(process, file_entry())
-    files = Rclone(config_file=config).list_files(
-        source="dropbox:Camera Uploads", recursive=recursive
+def test_run__listing_uses_named_config_literal_remote_and_precise_window(
+    *, tmp_path: Path, remote: ScriptedRclone, recursive: bool
+) -> None:
+    config, _ = remote_config(
+        tmp_path,
+        source="cloud:Camera Uploads",
+        rclone_config=True,
+        options=f"recursive = {json.dumps(recursive)}\nrequests_per_second = 0.5\n"
+        "window = {modified_from = 2026-12-31T23:59:59.123456+02:00, "
+        "modified_before = 2026-12-31T23:59:59.123457+02:00}\n",
     )
-    stamp = datetime.fromisoformat("2026-12-31T23:59:59.123456+02:00")
-    step = StepConfig(
-        kind="copy",
-        source="cloud:",
-        destination=Layout(tmp_path),
-        window=(stamp, stamp + timedelta(microseconds=1)),
-    )
-    assert preview_listing(step, files) == ["Москва/Фото.jpg".encode()]
-    index = library.upstream_index([files])
-    assert contains(index, "", "123", ("dropbox", "a" * 64))
-    flags = ["--recursive"] if recursive else []
-    process.assert_called_once_with(
-        [
-            "rclone",
-            "--config",
-            str(config),
-            "lsjson",
-            "--files-only",
-            "--hash",
-            *flags,
-            "--",
-            "dropbox:Camera Uploads",
-        ],
-        check=True,
-        text=True,
-        capture_output=True,
-        input=None,
-    )
-
-
-def test_with_request_limit__scopes_every_command(process: Mock, tmp_path: Path) -> None:
-    config = tmp_path / "rclone.conf"
-    client = Rclone(config_file=config)
-    limited = client.with_request_limit(0.5)
-    source = "mailru:Camera Uploads"
-    mock_listing(process, file_entry())
-    limited.list_files(source=source, recursive=True)
-    limited.download_batch(source=source, paths=[Path("Москва/Фото.jpg")], target=tmp_path)
-    limited.delete_files(source=source, paths=[Path("Москва/Фото.jpg")])
-    client.list_files(source="dropbox:Camera Uploads", recursive=True)
-
-    commands = [call.args[0] for call in process.call_args_list]
-    prefix = ["rclone", "--config", str(config), "--tpslimit", "0.5", "--tpslimit-burst", "1"]
-    assert [command[:8] for command in commands[:3]] == [
-        [*prefix, operation] for operation in ("lsjson", "copy", "delete")
+    remote.listing([listed("Москва/file", "xyz", "2026-12-31T23:59:59.123456789+02:00")])
+    assert counts(command(config, "run", "camera", "--dry-run"))["planned"] == 1
+    assert remote.calls == [
+        (
+            [
+                "--config",
+                str(tmp_path / "config with spaces"),
+                "--tpslimit",
+                "0.5",
+                "--tpslimit-burst",
+                "1",
+                "lsjson",
+                "--files-only",
+                "--hash",
+                *(["--recursive"] if recursive else []),
+                "--",
+                "cloud:Camera Uploads",
+            ],
+            None,
+        )
     ]
-    assert commands[3][:4] == ["rclone", "--config", str(config), "lsjson"]
-    assert "--tpslimit" not in commands[3]
-
-
-@pytest.mark.parametrize(
-    ("hashes", "expected"),
-    [
-        ({"md5": "a" * 32}, ("md5", "a" * 32)),
-        ({"sha1": "a" * 40}, ("sha1", "a" * 40)),
-        ({"quickxor": "a" * 40}, ("quickxor", "a" * 40)),
-        ({"mailru": "B" * 40}, ("mailru", "b" * 40)),
-        ({"sha256": "b" * 64, "sha1": "a" * 40}, ("sha256", "b" * 64)),
-        ({"dropbox": "bad", "md5": "a" * 32}, ("md5", "a" * 32)),
-        ({"dropbox": "x" * 64}, None),
-        ({"md5": True}, None),
-        ({"unsupported": "a" * 32}, None),
-        (None, None),
-    ],
-)
-def test_listing_uses_available_supported_checksum(
-    process: Mock, hashes: dict[str, JsonValue] | None, expected: tuple[str, str] | None
-) -> None:
-    mock_listing(process, file_entry(Hashes=hashes))
-    index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
-    if expected is None:
-        assert contains(index, "", "123", ("unlisted", ""))
-    else:
-        read = Mock(return_value="different")
-        assert library.upstream_contains(index, "", "123", "unlisted", "")(read) is False
-        read.assert_called_once_with(expected[0])
-        assert contains(index, "", "123", expected)
-
-
-@pytest.mark.parametrize("timestamp", [None, "", "0001-01-01T00:00:00Z"])
-def test_listing_can_represent_missing_modification_date(
-    process: Mock, timestamp: str | None
-) -> None:
-    mock_listing(process, file_entry(ModTime=timestamp, Size=-1))
-    files = Rclone().list_files(source="cloud:", recursive=True)
-    index = library.upstream_index([files])
-    assert contains(index, "", "999")
-    stamp = datetime.fromisoformat("2025-01-01T00:00:00Z")
-    step = StepConfig(
-        kind="copy",
-        source="cloud:",
-        destination=Layout(Path("/archive")),
-        window=(stamp, stamp + timedelta(days=1)),
-    )
-    assert preview_listing(step, files) == []
 
 
 @pytest.mark.parametrize(
@@ -156,185 +65,171 @@ def test_listing_can_represent_missing_modification_date(
         None,
     ],
 )
-def test_unsafe_listed_paths_are_rejected(process: Mock, name: str | None) -> None:
-    mock_listing(process, file_entry(Path=name))
-    with pytest.raises(KeeperError, match="unsafe file path"):
-        Rclone().list_files(source="cloud:", recursive=True)
+def test_run__unsafe_listing_name_cannot_start_a_transfer(
+    tmp_path: Path, remote: ScriptedRclone, name: str | None
+) -> None:
+    config, root = remote_config(tmp_path)
+    remote.listing([{"Path": name, "Size": 0}])
+    assert "unsafe file path" in command(config, "run", "camera", status=1).stderr
+    assert len(remote.calls) == 1
+    assert not list(root.glob(".photo-keeper-*"))
 
 
 @pytest.mark.parametrize(
-    ("entry", "message"),
+    ("wire", "message"),
     [
-        (None, "invalid file listing"),
-        (file_entry(Size=True), "invalid size"),
-        (file_entry(Size="12"), "invalid size"),
-        (file_entry(Size=-2), "invalid size"),
-        (file_entry(ModTime="wrong"), "invalid modification date"),
-        (file_entry(ModTime=123), "invalid modification date"),
-        (file_entry(Hashes=["bad"]), "invalid hashes"),
+        ("garbage", "invalid listing JSON"),
+        ('[{"Path":"a","Size":' + "1" * 5000 + "}]", "invalid listing JSON"),
+        ("{}", "invalid file listing"),
+        ("[null]", "invalid file listing"),
+        ('[{"Path":"a","Size":true}]', "invalid size"),
+        ('[{"Path":"a","Size":"12"}]', "invalid size"),
+        ('[{"Path":"a","Size":-2}]', "invalid size"),
+        ('[{"Path":"a","Size":1,"ModTime":"wrong"}]', "invalid modification date"),
+        ('[{"Path":"a","Size":1,"ModTime":123}]', "invalid modification date"),
+        ('[{"Path":"a","Size":1,"Hashes":["bad"]}]', "invalid hashes"),
+        ('[{"Path":"a","Size":1},]', "invalid listing JSON"),
+        ("[] trailing", "invalid listing JSON"),
+        ('[{"Path":"../bad","Size":0},broken]', "invalid listing JSON"),
     ],
 )
-def test_malformed_listing_fails_with_context(process: Mock, entry: object, message: str) -> None:
-    mock_listing(process, entry)
-    with pytest.raises(KeeperError, match=message):
-        Rclone().list_files(source="cloud:", recursive=True)
+def test_run__rejects_malformed_listing_before_transfers(
+    tmp_path: Path, remote: ScriptedRclone, wire: str, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHONINTMAXSTRDIGITS", "4300")
+    config, _ = remote_config(tmp_path)
+    remote.queue("lsjson", stdout=wire)
+    assert message in command(config, "run", "camera", status=1).stderr
+    assert len(remote.calls) == 1
+
+
+@pytest.mark.parametrize("missing", [None, "", "0001-01-01T00:00:00Z"])
+def test_run__window_skips_a_missing_modification_date(
+    tmp_path: Path, remote: ScriptedRclone, missing: str | None
+) -> None:
+    config, _ = remote_config(
+        tmp_path,
+        options="window = {modified_from = 2025-01-01T00:00:00Z, "
+        "modified_before = 2025-02-01T00:00:00Z}",
+    )
+    remote.listing([{"Path": "a", "Size": -1, "ModTime": missing}])
+    out = command(config, "run", "camera", "--dry-run")
+    assert counts(out)["planned"] == 0
+    assert "1 without a modification time" in out.stderr
 
 
 @pytest.mark.parametrize(
-    ("output", "message"), [("plain text", "invalid listing JSON"), ("{}", "invalid file listing")]
+    ("source", "expected"), [("cloud:", 1), ("cloud:/", 1), ("cloud:camera", 2)]
 )
-def test_invalid_listing_response_is_reported(process: Mock, output: str, message: str) -> None:
-    process.return_value.stdout = output
-    with pytest.raises(KeeperError, match=message):
-        Rclone().list_files(source="cloud:", recursive=True)
-
-
-def test_duplicate_remote_paths_are_ambiguous(process: Mock) -> None:
-    mock_listing(process, file_entry(), file_entry())
-    with pytest.raises(KeeperError, match="multiple files"):
-        Rclone().list_files(source="cloud:", recursive=True)
-
-
-@pytest.mark.parametrize("source", ["cloud:", "cloud:/", "cloud:Camera Uploads"])
-def test_download_batch__passes_literal_file_paths(
-    process: Mock, tmp_path: Path, source: str
+def test_run__excludes_the_recovery_area_only_at_remote_root(
+    tmp_path: Path, remote: ScriptedRclone, source: str, expected: int
 ) -> None:
-    mock_listing(process, file_entry(Path="sub/a [file].jpg"), file_entry(Path="#Фото.jpg "))
-    client = Rclone()
-    client.list_files(source=source, recursive=True)
-    client.download_batch(
-        source=source, paths=[Path("sub/a [file].jpg"), Path("#Фото.jpg ")], target=tmp_path
-    )
-    process.assert_called_with(
-        [
-            "rclone",
-            "copy",
-            "--files-from-raw",
-            "-",
-            "--no-traverse",
-            "--no-unicode-normalization",
-            "--transfers",
-            "4",
-            "--stats",
-            "5s",
-            "--stats-one-line",
-            "--stats-log-level",
-            "NOTICE",
-            "--",
-            source,
-            str(tmp_path),
-        ],
-        check=True,
-        text=True,
-        capture_output=False,
-        input="sub/a [file].jpg\n#Фото.jpg \n",
-    )
+    config, _ = remote_config(tmp_path, source=source)
+    remote.listing([listed("ordinary", "x"), listed(".PHOTO-KEEPER-cleanup/previous/photo", "x")])
+    assert counts(command(config, "run", "camera", "--dry-run"))["planned"] == expected
 
 
-def test_configure__inherits_the_terminal(process: Mock) -> None:
-    process.return_value.stdout = None
-    Rclone().configure()
-    process.assert_called_once_with(
-        ["rclone", "config"], check=True, text=True, capture_output=False, input=None
-    )
-
-
-def test_missing_rclone_has_clear_error(process: Mock) -> None:
-    process.side_effect = FileNotFoundError()
-    with pytest.raises(KeeperError, match="on PATH"):
-        Rclone().configure()
-
-
-@pytest.mark.parametrize(
-    ("stderr", "expected"), [(None, "exit 1"), ("remote missing\n", "remote missing")]
-)
-def test_subprocess_errors_are_reported(process: Mock, stderr: str | None, expected: str) -> None:
-    process.side_effect = subprocess.CalledProcessError(1, [], stderr=stderr)
-    with pytest.raises(KeeperError, match=expected):
-        Rclone().list_files(source="cloud:", recursive=True)
+def test_run__literal_manifests_and_per_step_rate_apply_to_copy_and_delete(
+    tmp_path: Path, remote: ScriptedRclone
+) -> None:
+    config, _ = remote_config(tmp_path, options="delete_source = true\nrequests_per_second = 0.5")
+    names = ["sub/# photo [1].jpg", "ночь .mov "]
+    rows = [listed(n, "img") for n in names]
+    remote.listing(rows)
+    remote.queue("copy", writes=dict.fromkeys(names, "img"))
+    remote.listing(rows)
+    remote.queue("delete")
+    assert counts(command(config, "run", "camera"))["source_deleted"] == 2
+    prefix = ["--tpslimit", "0.5", "--tpslimit-burst", "1"]
+    assert all(args[:4] == prefix for args, _ in remote.calls)
+    copy, files = remote.calls[1]
+    assert copy[4:-1] == [
+        "copy",
+        "--files-from-raw",
+        "-",
+        "--no-traverse",
+        "--no-unicode-normalization",
+        "--transfers",
+        "4",
+        "--stats",
+        "5s",
+        "--stats-one-line",
+        "--stats-log-level",
+        "NOTICE",
+        "--",
+        "cloud:camera",
+    ]
+    deleted, verified = remote.calls[3]
+    assert deleted[4:] == [
+        "delete",
+        "--files-from-raw",
+        "-",
+        "--no-traverse",
+        "--no-unicode-normalization",
+        "--retries",
+        "1",
+        "--",
+        "cloud:camera",
+    ]
+    assert files == verified == "".join(f"{n}\n" for n in names)
 
 
 @pytest.mark.parametrize("kind", ["quickxor", "mailru"])
-def test_hashsum__uses_rclone(process: Mock, tmp_path: Path, kind: str) -> None:
-    path = tmp_path / "a b.jpg"
-    process.return_value.stdout = "A" * 40 + "  a b.jpg\n"
-    assert Rclone().hashsum(kind=kind, path=path) == "a" * 40
-    assert process.call_args.args[0] == ["rclone", "hashsum", kind, "--", str(path)]
-
-
-@pytest.mark.parametrize("output", ["", "UNSUPPORTED  file", "x" * 40 + "  file"])
-@pytest.mark.parametrize("kind", ["quickxor", "mailru"])
-def test_provider_hash_rejects_missing_or_invalid_digest(
-    process: Mock, tmp_path: Path, output: str, kind: str
+@pytest.mark.parametrize("bad", ["", "UNSUPPORTED  file", "x" * 40 + "  file"])
+def test_run__invalid_provider_digest_keeps_source(
+    tmp_path: Path, remote: ScriptedRclone, kind: str, bad: str
 ) -> None:
-    process.return_value.stdout = output
-    with pytest.raises(KeeperError, match=f"invalid {kind}"):
-        Rclone().hashsum(kind=kind, path=tmp_path / "file")
+    config, root = remote_config(tmp_path, options="delete_source = true")
+    row = {"Path": "a b", "Size": 1, "Hashes": {kind: "A" * 40}}
+    remote.listing([row])
+    remote.queue("copy", writes={"a b": "x"})
+    remote.queue("hashsum", stdout=bad)
+    remote.listing([row])
+    out = command(config, "run", "camera", status=1)
+    assert f"invalid {kind} checksum" in out.stderr
+    assert not (root / "a b").exists()
+    assert [args[0] for args, _ in remote.calls] == ["lsjson", "copy", "hashsum", "lsjson"]
 
 
-def test_listing_remote_root_excludes_the_reserved_holding_area(process: Mock) -> None:
-    mock_listing(
-        process,
-        file_entry(Path="inbox/photo.heic"),
-        file_entry(Path=".photo-keeper-cleanup/hold/photo.heic"),
-    )
-    index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
-    assert contains(index, folded_name(Path("inbox/photo.heic")), "0")
-    assert not contains(index, folded_name(Path(".photo-keeper-cleanup/hold/photo.heic")), "0")
-
-
-def test_delete_files__passes_literal_verified_paths(process: Mock) -> None:
-    Rclone().delete_files(
-        source="cloud:Camera Uploads", paths=[Path("trip/# clip.mov"), Path("photo [1].heic")]
-    )
-    process.assert_called_once_with(
+def test_run__prefers_strongest_valid_digest(tmp_path: Path, remote: ScriptedRclone) -> None:
+    config, root = remote_config(tmp_path)
+    (root / "a").write_bytes(b"xyz")
+    remote.listing(
         [
-            "rclone",
-            "delete",
-            "--files-from-raw",
-            "-",
-            "--no-traverse",
-            "--no-unicode-normalization",
-            "--retries",
-            "1",
-            "--",
-            "cloud:Camera Uploads",
-        ],
-        check=True,
-        text=True,
-        capture_output=True,
-        input="trip/# clip.mov\nphoto [1].heic\n",
+            {
+                "Path": "a",
+                "Size": 3,
+                "Hashes": {
+                    "sha256": "bad",
+                    "sha1": hashlib.sha1(b"xyz", usedforsecurity=False).hexdigest().upper(),
+                    "md5": "0" * 32,
+                },
+            }
+        ]
+    )
+    assert counts(command(config, "run", "camera", "--dry-run"))["unchanged"] == 1
+
+
+@pytest.mark.parametrize("diagnostic", ["", "remote missing", "\u00a0before\x00after\u00a0"])
+def test_run__rclone_exit_status_and_stderr(
+    tmp_path: Path, remote: ScriptedRclone, diagnostic: str
+) -> None:
+    config, _ = remote_config(tmp_path)
+    remote.queue("lsjson", status=7, stderr=diagnostic)
+    out = command(config, "run", "camera", status=1)
+    assert (
+        f"rclone lsjson failed (exit 7){': ' if diagnostic else ''}{diagnostic.strip()}"
+        in out.stderr
     )
 
 
-def test_delete_with_no_files_does_not_call_rclone(process: Mock) -> None:
-    Rclone().delete_files(source="cloud:Camera Uploads", paths=[])
-    process.assert_not_called()
-
-
-@pytest.mark.parametrize("source", ["cloud:", "cloud:/", "cloud:.photo-keeper-cleanup/data"])
-def test_delete_rejects_unscoped_or_recovery_folder(process: Mock, source: str) -> None:
-    with pytest.raises(KeeperError, match="requires a named folder"):
-        Rclone().delete_files(source=source, paths=[Path("photo.heic")])
-    process.assert_not_called()
-
-
-def test__manifest__preserves_order_and_literal_filenames() -> None:
-    paths = [Path("trip/# photo [1].jpg"), Path("ночь.mov")]
-    assert Rclone._manifest(paths) == "trip/# photo [1].jpg\nночь.mov\n"  # noqa: RUF001
-
-
-def test_list_files__prefers_strongest_valid_hash(process: Mock) -> None:
-    mock_listing(process, file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40}))
-    files = Rclone().list_files(source="cloud:", recursive=True)
-    index = library.upstream_index([files])
-    read = Mock(return_value="different")
-    assert library.upstream_contains(index, "", "123", "unlisted", "")(read) is False
-    read.assert_called_once_with("sha1")
-    assert contains(index, "", "123", ("sha1", "a" * 40))
-
-
-def test__run__preserves_exit_code_and_stderr(process: Mock) -> None:
-    process.side_effect = subprocess.CalledProcessError(7, ["rclone"], stderr="access denied\n")
-    with pytest.raises(KeeperError, match=r"rclone copy failed \(exit 7\): access denied"):
-        Rclone()._run("copy", "--", "cloud:inbox", "archive")
+def test_run__duplicate_diagnostic_preserves_undecodable_name(
+    tmp_path: Path, remote: ScriptedRclone, caplog: pytest.LogCaptureFixture
+) -> None:
+    config, _ = remote_config(tmp_path)
+    name = "bad-\udcff"
+    rows = [listed(name, "img"), listed(name, "other")]
+    remote.listing(rows)
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    assert f"multiple files at {name}." in caplog.text
+    assert len(remote.calls) == 1

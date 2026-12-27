@@ -1,48 +1,39 @@
-import hashlib
 from pathlib import Path
 
 import pytest
 
-from photo_keeper.storage.dropbox_hasher import BLOCK_SIZE, DropboxHasher
+from photo_keeper.cli import main
+from tests.reference_hash import reference_hash
+from tests.scripted_rclone import ScriptedRclone
 
-from .reference_hash import reference_hash
+BLOCK_SIZE = 4 * 1024 * 1024
 
 
 @pytest.mark.parametrize(
     "length", [0, 1, 31, BLOCK_SIZE - 1, BLOCK_SIZE, BLOCK_SIZE + 1, 2 * BLOCK_SIZE + 9]
 )
-@pytest.mark.parametrize("chunk_size", [77777, BLOCK_SIZE, BLOCK_SIZE + 3])
-def test_update__independent_of_chunk_boundaries(length: int, chunk_size: int) -> None:
+@pytest.mark.parametrize("correct", [True, False])
+def test_run__compares_dropbox_content_digest_against_reference(
+    *,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    length: int,
+    correct: bool,
+) -> None:
     data = (b"abcdefgh01234567" * (length // 16 + 1))[:length]
-    hasher = DropboxHasher()
-    for index in range(0, length, chunk_size):
-        hasher.update(data[index : index + chunk_size])
-    assert hasher.hexdigest() == reference_hash(data)
-
-
-def test_init() -> None:
-    assert (
-        DropboxHasher().hexdigest()
-        == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    archive = tmp_path / "out"
+    archive.mkdir()
+    (archive / "file").write_bytes(data)
+    expected = reference_hash(data) if correct else "0" * 64
+    transport = ScriptedRclone(tmp_path=tmp_path, monkeypatch=monkeypatch)
+    transport.listing([{"Path": "file", "Size": length, "Hashes": {"dropbox": expected}}])
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[[chains]]\nname = "digest"\nenabled = true\n[[chains.steps]]\ntype = "copy"\n'
+        f'from = {{rclone = "cloud:camera"}}\nto = "{archive}"\n'
     )
-
-
-def test_hexdigest__preserves_state() -> None:
-    hasher = DropboxHasher()
-    hasher.update(b"abc")
-    expected = hashlib.sha256(hashlib.sha256(b"abc").digest()).hexdigest()
-    assert hasher.hexdigest() == hasher.hexdigest() == expected
-    hasher.update(b"def")
-    assert hasher.hexdigest() == reference_hash(b"abcdef")
-
-
-def test_hash_file(tmp_path: Path) -> None:
-    path = tmp_path / "photo.jpg"
-    data = b"abcdef" * 900_000
-    path.write_bytes(data)
-    assert DropboxHasher.hash_file(path) == reference_hash(data)
-
-
-def test_missing_file_raises(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError):
-        DropboxHasher.hash_file(tmp_path / "missing")
+    assert main(["--config", str(config), "run", "digest", "--dry-run"]) == 0
+    summary = capfd.readouterr().out
+    assert f"unchanged={int(correct)}, planned={int(not correct)}" in summary
+    assert (archive / "file").read_bytes() == data

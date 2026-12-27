@@ -1,36 +1,30 @@
-# Using Lean in photo-keeper
+# Using Lean in Photo Keeper
 
-Python is the entry point for photo-keeper. When we migrate a component, its data and behavior move to small Lean modules. Keep the CLI stable. When all callers need only the result of an operation, keep the intermediate types in Lean. For example, Python imports `Layout` and calls `layout.folder_paths()` to list matching archive directories.
+The installed Python command calls one Lean function, `run_cli(argv)`, and returns its exit status. Arguments cross as UTF-8 bytes with `surrogatepass` so Unix filenames survive the round trip. Layouts, steps, listings, locks and copy evidence stay in the compiled application. [Launcher](src/photo_keeper/cli.py) · [Lean command](lean/PhotoKeeper/App/Main.lean) · [Export registry](lean/PhotoKeeper.lean)
 
-## Binding a Lean component to Python
+## Following a command
 
-Compile Lean to C with Lake and expose the functions with `@[python "name"]`. The [binding module](lean/PhotoKeeper.lean) registers them with `#export_python_registry`. Use `derive_python` on structures that Python needs to construct. Keep a nested structure private to Lean when its parent can expose the whole operation. The pinned [lean.py fork](https://github.com/VadimPushtaev/lean.py/tree/feat/returned-records) reads the registry and calls the shared library using ctypes. The upstream submodule supplies the native Python bridge.
+| Area | Where to start | What it owns |
+|---|---|---|
+| Configuration | [Config/Load.lean](lean/PhotoKeeper/Config/Load.lean) | Builds the chain inventory from an ordered TOML document, expands legacy chains and validates paths, windows and rates. |
+| Chain execution | [App/Runner.lean](lean/PhotoKeeper/App/Runner.lean) and [App/Workflow.lean](lean/PhotoKeeper/App/Workflow.lean) | Resolves `previous`, runs copy passes before cleanup, refreshes evidence for live cleanup and accumulates the summary. |
+| Locks | [App/Locks.lean](lean/PhotoKeeper/App/Locks.lean) and [Lock/Registry.lean](lean/PhotoKeeper/Lock/Registry.lean) | Chooses which paths to lock, serializes competing runs and reads records written by older releases. |
+| Local files | [Local/Scan.lean](lean/PhotoKeeper/Local/Scan.lean), [Local/Copy.lean](lean/PhotoKeeper/Local/Copy.lean) and [Local/Cleanup.lean](lean/PhotoKeeper/Local/Cleanup.lean) | Discovers folders, selects routes, publishes verified files and checks raw and archived content again before deletion. |
+| Remote files | [Remote/Transport.lean](lean/PhotoKeeper/Remote/Transport.lean), [Remote/Copy.lean](lean/PhotoKeeper/Remote/Copy.lean) and [Remote/Cleanup.lean](lean/PhotoKeeper/Remote/Cleanup.lean) | Constructs rclone commands, verifies staged batches and protects sources still present in an upstream snapshot. |
 
-The [build script](build.py) compiles the binding modules and bundles the Lean shared library, upstream bridge, private Python loader, and licenses. It generates lean.py’s description of the C types from the pinned toolchain’s header. This lets a wheel load from a read-only installation with no compiler or Lean installation. The wheel build uses auditwheel to identify the glibc version required by the compiled libraries and set the matching manylinux tag. Generated Python, C, object files, and shared libraries are ignored.
+## Where Python is involved
 
-Keep a Python value type when callers rely on `pathlib.Path`, keyword arguments, frozen dataclass equality, hashing, or pickling. Use `LeanLibrary.value_class` to generate a frozen dataclass from a Lean constructor. Exports in the same namespace whose first parameter has the constructor’s return type become Python methods. The library preserves keyword arguments and owns the thread-local handles. [layout_args](src/photo_keeper/bindings/conversions.py) defines the public constructor and converts its paths. The [Layout subclass](src/photo_keeper/layout.py) translates folder results and errors for Python callers. Filesystem names cross as UTF-8 bytes with `surrogatepass`. Years and months cross as decimal strings to preserve Python integer precision.
+Lake compiles Lean to C and links a shared library. The pinned lean.py loader invokes the exported command through ctypes. The wheel includes the native library, Lean runtime and generated loader metadata. It runs without a Lean toolchain. Generated outputs are ignored. [Build script](build.py) · [Wheel backend](wheel_backend.py)
 
-Lean keeps each matched folder’s path components and captured calendar fields together. The [scan plan](lean/PhotoKeeper/Layout/Scan.lean) gives each directory one slot in discovery order. A later layout that matches the same directory takes over that slot. A nested root is excluded from its parent’s walk. Lean computes the relative directory and resolves each date field independently when rendering the destination.
+Lean calls Python standard-library operations through lean.py for OS calls, `hashlib`, Unicode case folding, date handling, subprocesses, JSON decoding, argument parsing and logging. This preserves existing tool argv, Ctrl-C handling, help text and byte-filename behavior. The archive and cleanup rules live in Lean. rclone and ExifTool remain external executables. [POSIX and filename primitives](lean/PhotoKeeper/Storage/Host.lean) · [Subprocess transport](lean/PhotoKeeper/Remote/Transport.lean) · [ExifTool](lean/PhotoKeeper/Media/Read.lean)
 
-Python holds one opaque plan for a local scan. It walks the scheduled directories, sends their path components as one JSON array of octet arrays per directory, and applies Lean’s child exclusions to `Path.walk`. For each file, Python supplies the capture or modification date and joins the relative filename to the directory rendered by Lean. Archive lookup receives a list of paths once per planning pass. Individual folders and their captured dates stay inside Lean.
+Three project-owned Python modules supply host operations with compatibility requirements.
 
-Lean runs template discovery using two [Python filesystem operations](src/photo_keeper/_layout_fs.py). They check a path with `lstat` and scan a directory descriptor opened with `O_NOFOLLOW`. Lean supplies the filename filter and decides when to descend. The bridge returns the original filesystem exception to the Python caller. Compiled Lean tests can supply a deterministic filesystem through the same [interface](lean/PhotoKeeper/Layout/Directory.lean).
-
-## Remote copy and cleanup
-
-Python constructs a frozen, keyword-only `StepConfig`. Its source, destination and routes retain the original Python layout objects. Lean validates the time window and creates an opaque remote plan from the destination layout, date source, batch size and window. [Step binding](lean/PhotoKeeper/Bindings/Step.lean) · [Remote plan](lean/PhotoKeeper/Remote/Plan.lean)
-
-A remote listing crosses the boundary once per scan. Rows travel in JSON chunks so Lean can release each decoded chunk while building the snapshot. Duplicate checks span the entire listing. Python decodes rclone JSON, interprets ISO datetimes, and supplies literal filename bytes and Unicode case folds. Lean validates paths, sizes and checksums, rejects duplicates, and constructs the listing. `RemoteFile` and `ModifiedWindow` are internal Lean records. The chain keeps an opaque snapshot for previews and asks for fresh snapshots before live cleanup. Local scans also supply snapshots for upstream presence checks. [Listing validation](lean/PhotoKeeper/Remote/RcloneListing.lean) · [Snapshot and window selection](lean/PhotoKeeper/Remote/Listing.lean)
-
-The Lean copy driver decides which files are already verified, which files to download together, and which staged files can be published after a partial failure. The cleanup driver verifies the archived copy and checks earlier inputs before requesting deletion. Local and remote cleanup share the same upstream matcher. It requests a local digest only when the earlier listing requires that algorithm. [Copy driver](lean/PhotoKeeper/Bindings/Remote/Copy.lean) · [Cleanup driver](lean/PhotoKeeper/Bindings/Remote/Cleanup.lean) · [Presence proofs](lean/PhotoKeeper/Remote/Presence/Theorems.lean)
-
-Each driver returns a lean.py callable that accepts the I/O adapter for that run. Python runs rclone and ExifTool, reads and hashes actual files, publishes them atomically, and owns temporary-directory lifetimes. Exceptions from those operations travel back to the caller, including interrupts. Lean's proofs cover decisions given the reported evidence. The CLI tests check the filesystem, counters, exit status, and rclone manifests across the boundary. [Host operations](src/photo_keeper/remote/transfer_io.py) · [CLI failure cases](tests/test_remote_cli.py) · [Real rclone system tests](tests/test_integration.py)
-
-## Path conflicts
-
-[Plan validation](lean/PhotoKeeper/Paths/Plan.lean) checks a chain's local inputs and outputs in order and returns the first conflicting step number. The same step paths produce a lock plan. [Access checks](lean/PhotoKeeper/Paths/Access.lean) decide whether two runs conflict and identify the first conflicting path in the proposed run. Path accesses, modes, and layout overlap are internal to Lean.
-
-Python reads TOML and performs the OS locks. It passes normalized path components and their Unicode case folds to Lean in batches. The [lock binding](lean/PhotoKeeper/Bindings/Paths.lean) returns an opaque plan. Python can write its entries in the existing JSON format, load an active plan, and ask about a conflict. Lean accepts the older boolean modes when loading records. [Lock tests](tests/unit/test_locking.py) exercise both formats and concurrent runs.
+| Module | Reason for the adapter | Replacement must pass |
+|---|---|---|
+| [_config_host.py](src/photo_keeper/_config_host.py) | Python’s `tomllib` preserves the deployed syntax and diagnostics. The pinned Lake parser accepts some invalid datetimes, including a leap second. The adapter carries source order, date types and exact numbers into Lean. | [Parser parity](tests/test_cli_config_contract.py) and [typed input](tests/unit/test_config_host.py) |
+| [_directory_io.py](src/photo_keeper/_directory_io.py) | Opens a directory with `O_NOFOLLOW` and returns byte-preserving names, file types and per-entry errors. Lean supplies the filter and decides whether to descend. | [Directory errors and symlinks](tests/test_directory_io.py) and [layout CLI cases](tests/test_layout.py) |
+| [_lock_host.py](src/photo_keeper/_lock_host.py) | Opens a no-follow POSIX descriptor and applies the same shared/exclusive `flock` used by the deployed release. The Lean handle API does not expose the equivalent no-follow open. | [Lock primitives](tests/test_lock_host.py) and [cross-release processes](tests/test_lock_cli.py) |
 
 ## Organizing a Lean module
 
@@ -57,8 +51,8 @@ Prioritize general theorems for an ordinary `def`. Use a few concrete `example`s
 
 The [compiled folder tests](lean/PhotoKeeper/Layout/Folders/RuntimeTests.lean) exercise the complete eager traversal on a small filesystem fixture, including discovery order, empty directories, and interruption. Python tests exercise the real filesystem callbacks.
 
-## Checking the Python boundary
+## Checking the command boundary
 
-Keep Python tests alongside the Lean checks. Import the built extension through its public API and exercise what Python callers observe. For example, the Lean overlap theorem covers every pair of Lean paths. [tests/test_layout.py](tests/test_layout.py) also checks that Python `Path` values containing unusual filenames survive conversion and that directory errors surface when `folder_paths()` is called.
+Python tests call the launcher or run the installed console script. Assert the exit status, summary, archive bytes and retained inputs. Scripted transports can change the world between listing, copying and cleanup. System tests also run real rclone and ExifTool against temporary directories. [CLI failure cases](tests/test_remote_cli.py) · [Real-tool integration](tests/test_integration.py)
 
-Include new proof and example modules in [LayoutChecks.lean](lean/LayoutChecks.lean). Run `lake build LayoutChecks` to check the proofs and examples, and `lake test` to execute the Lean runtime tests. `make test` runs both, rebuilds the extension, and runs pytest.
+Import proof and example modules in [LayoutChecks.lean](lean/LayoutChecks.lean). Register effectful suites in the [runtime test driver](lean/PhotoKeeper/RuntimeTests.lean). `lake build LayoutChecks` checks the proofs and `lake test` executes the compiled suites. `make check` also rebuilds the native library and runs pytest, branch coverage, strict mypy, Ruff and the Poetry lock check.
