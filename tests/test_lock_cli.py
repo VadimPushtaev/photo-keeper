@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -139,3 +140,46 @@ def test_run__malformed_live_record_blocks_writes(tmp_path: Path, record: str) -
     assert result.returncode == 1
     assert "active lock record" in result.stderr
     assert not (archive / "photo.jpg").exists()
+
+
+def test_run__active_record_covers_previous_outputs_and_retains_filename_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / os.fsdecode(b"camera-\xff")
+    for folder in ("raw", "album", "saved"):
+        (home / folder).mkdir(parents=True)
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname="trip"\nenabled=true\n'
+        '[[chains.steps]]\ntype="copy"\nfrom={rclone="fixture:camera"}\nto="~/raw"\n'
+        '[[chains.steps]]\ntype="organize"\nfrom="previous"\nto="~/album"\n'
+        'routes={png="screens"}\n'
+        '[[chains.steps]]\ntype="copy"\nfrom="previous"\nto="~/saved"\ndelete_source=true\n'
+    )
+    registry = home / ".local/state/photo-keeper/locks"
+    snapshot = tmp_path / "lock.json"
+    executable = tmp_path / "rclone"
+    executable.write_text(
+        f"#!{sys.executable}\nfrom pathlib import Path\n"
+        'records=Path.home().joinpath(".local/state/photo-keeper/locks")\n'
+        f"Path({str(snapshot)!r}).write_bytes(next(records.glob('.photo-keeper-run-*')).read_bytes())\n"
+        "print('[]')\n"
+    )
+    executable.chmod(0o700)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    cli = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "trip"]
+    subprocess.run(cli, check=True)  # noqa: S603
+    name, access = json.loads(snapshot.read_text())
+    assert name == "trip"
+    assert access == [
+        [str(home / "raw"), "publish"],
+        ["fixture:/camera", "read"],
+        [str(home / "album"), "publish"],
+        [str(home / "album/screens"), "publish"],
+        [str(home / "raw"), "read"],
+        [str(home / "saved"), "publish"],
+        [str(home / "album"), "delete"],
+        [str(home / "album/screens"), "delete"],
+    ]
+    assert list(registry.glob(".photo-keeper-run-*")) == []
