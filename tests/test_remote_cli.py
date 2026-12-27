@@ -61,7 +61,10 @@ def test_run__invalid_listing_cannot_start_a_transfer_or_cleanup(
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    command = Mock(return_value='[{"Path":"a","Size":1},{"Path":"a","Size":2}]')
+    rows = [{"Path": "a", "Size": 1}]
+    rows.extend({"Path": f"image-{i}", "Size": 1} for i in range(1000))
+    rows.append({"Path": "a", "Size": 2})
+    command = Mock(return_value=json.dumps(rows))
     monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", command)
     assert main(["--config", str(config), "run", "camera"]) == 1
     assert "multiple files at a" in caplog.text
