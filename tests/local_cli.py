@@ -34,3 +34,17 @@ def legacy_command(
         f"delete = {{ source = {json.dumps(source)}, raw = {json.dumps(raw)}, archive = true }}\n"
     )
     return archive / "2025/phone", ["--config", str(config), "run", "old"]
+
+
+def local_chain(tmp_path: Path) -> tuple[Path, Path, list[str]]:
+    source = tmp_path / "source"
+    archive = tmp_path / "archive"
+    source.mkdir()
+    archive.mkdir()
+    config = tmp_path / "local.toml"
+    config.write_text(
+        '[[chains]]\nname = "local"\nenabled = true\n[[chains.steps]]\ntype = "copy"\n'
+        f'from = {{ local = "{source}" }}\nto = "{archive}"\n'
+        'date_source = "modified"\ndelete_source = true\n'
+    )
+    return source, archive, ["--config", str(config), "run", "local"]

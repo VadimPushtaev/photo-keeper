@@ -8,20 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from photo_keeper.cli import main
-
-
-def local_chain(tmp_path: Path) -> tuple[Path, Path, list[str]]:
-    source = tmp_path / "source"
-    archive = tmp_path / "archive"
-    source.mkdir()
-    archive.mkdir()
-    config = tmp_path / "local.toml"
-    config.write_text(
-        '[[chains]]\nname = "local"\nenabled = true\n[[chains.steps]]\ntype = "copy"\n'
-        f'from = {{ local = "{source}" }}\nto = "{archive}"\n'
-        'date_source = "modified"\ndelete_source = true\n'
-    )
-    return source, archive, ["--config", str(config), "run", "local"]
+from tests.local_cli import local_chain
 
 
 def test_run__publisher_rechecks_after_another_writer_claims_the_name(
