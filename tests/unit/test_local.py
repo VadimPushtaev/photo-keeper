@@ -1,12 +1,13 @@
 """Local scanner and route precedence observed through the CLI."""
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from photo_keeper.cli import main
-from tests.local_cli import local_chain
+from tests.local_cli import local_chain, organize_command
 
 
 def test_run__folder_year_zero_overrides_mtime_year_only(tmp_path: Path) -> None:
@@ -49,3 +50,21 @@ def test_run__directory_disappearing_does_not_repeat_the_walk(tmp_path: Path) ->
     source.rmdir()
     assert main(command) == 0
     assert not list(archive.glob("*.jpg"))
+
+
+def test_run__file_moved_before_its_turn_in_a_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw, _, command = organize_command(tmp_path)
+    photos = {raw / "one.jpg", raw / "two.jpg"}
+    for photo in photos:
+        photo.write_bytes(b"keep")
+
+    def read_metadata(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        next(iter(photos - {Path(argv[-1])})).rename(tmp_path / "moved.jpg")
+        return subprocess.CompletedProcess(argv, 0, "[{}]")
+
+    monkeypatch.setattr(subprocess, "run", read_metadata)
+    assert main([*command, "--dry-run"]) == 0
+    assert "sort_planned=1" in capsys.readouterr().out
+    assert (tmp_path / "moved.jpg").read_bytes() == b"keep"
