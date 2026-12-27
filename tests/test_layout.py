@@ -2,6 +2,8 @@
 
 import errno
 import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -48,10 +50,11 @@ def test_run__rescans_folders_and_keeps_filename_bytes(tmp_path: Path) -> None:
     for year in ("2024", "2025"):
         folder = raw / year
         folder.mkdir()
-        (folder / name).write_bytes(year.encode())
+        (folder / name).mkdir()
+        (folder / name / "image").write_bytes(year.encode())
         assert main(args) == 0
-        assert (out / year / name).read_bytes() == year.encode()
-    assert (out / "2024" / name).read_bytes() == b"2024"
+        assert (out / year / name / "image").read_bytes() == year.encode()
+    assert (out / "2024" / name / "image").read_bytes() == b"2024"
 
 
 def test_run__refuses_destination_symlink_before_traversal(
@@ -94,3 +97,22 @@ def test_run__permission_error_in_source_is_not_an_empty_layout(
     assert main(["--config", str(config), "run", "trip"]) == 1
     assert "denied" in caplog.text
     assert photo.read_bytes() == b"keep"
+
+
+def test_run__unencodable_basename_stops_the_chain_before_cleanup(tmp_path: Path) -> None:
+    raw, archive = tmp_path / "input", tmp_path / "out"
+    raw.mkdir()
+    archive.mkdir()
+    photo = raw / os.fsdecode(b"camera-\xff")
+    photo.write_bytes(b"keep")
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname="trip"\nenabled=true\n[[chains.steps]]\ntype="copy"\n'
+        f'from={{local="{raw}"}}\nto="{archive}"\ndate_source="modified"\ndelete_source=true\n'
+    )
+    command = [sys.executable, "-m", "photo_keeper", "--config", str(config), "run", "trip"]
+    result = subprocess.run(command, capture_output=True, check=False)  # noqa: S603
+    assert result.returncode == 1
+    assert b"UnicodeEncodeError" in result.stderr
+    assert photo.read_bytes() == b"keep"
+    assert not (archive / photo.name).exists()
