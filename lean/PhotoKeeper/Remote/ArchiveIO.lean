@@ -66,8 +66,9 @@ def ArchiveIO.find (a : ArchiveIO) (r : Listed) : IO (Option ByteArray) := do
             Storage.checkPath a.root candidate
             Storage.size candidate (skipNonRegular := true)
           catch e => if blockedPath e then pure none else throw e
-          if size == some r.size && (← digest a.client candidate sum.1) == sum.2 then
-            if (← a.target r (some candidate)) == preferred then return some candidate
+          if size != some r.size then continue
+          if (← digest a.client candidate sum.1) != sum.2 then continue
+          if (← a.target r (some candidate)) == preferred then return some candidate
     return none
 
 def ArchiveIO.publish (a : ArchiveIO) (staging : ByteArray) (r : Listed) (batchFailed : Bool) :

@@ -60,7 +60,8 @@ def listFiles (client : App.Client) (source : String) (recursive : Bool) : IO Li
       invalid.set (some err)
       return
     let existed ← seen.modifyGet fun s => (s.contains entry.path, s.insert entry.path)
-    if existed && (← duplicate.get).isNone then duplicate.set (some entry.path)
+    if existed then
+      if (← duplicate.get).isNone then duplicate.set (some entry.path)
     unless atRoot && reserved do rows.modify (·.push entry)
   if let some err ← invalid.get then throw err
   if let some path ← duplicate.get then
