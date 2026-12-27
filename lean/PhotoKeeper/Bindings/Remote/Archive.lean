@@ -51,13 +51,11 @@ def Archive.find (a : Archive) (r : Listed) : Run (Option Py) := do
     return none
 
 def Archive.publish (a : Archive) (r : Listed) (batchFailed : Bool) : Run (Py × Bool × Int) := do
-  if batchFailed && r.checksum.isNone then
-    discard <| checked (verifySize r true none)
+  let kind ← checked (verificationKind r batchFailed)
   let staged ← a.ask "staged" #[← Py.ofBytes r.path]
   let size ← (← optional (← a.ask "size" #[staged])).mapM (fun p => liftM (number p))
-  let kind ← checked (verifySize r batchFailed size)
+  let actual ← checked (verifiedSize r size)
   let sum ← checked (verifyDigest r.checksum (← (← a.ask "digest" #[staged, ← Py.ofString kind]).toString'))
-  let actual := size.getD 0
   let preferred ← a.target r staged
   let (target, unchanged) ← a.choose preferred actual sum
   if unchanged then return (target, true, actual)

@@ -32,12 +32,16 @@ def lookup (entry : Listed) (mode : Dating) : Lookup :=
     | _ => .search
 
 /-- Decide which digest verifies staged data. A failed transfer cannot supply its own evidence. -/
-def verifySize (entry : Listed) (failedBatch : Bool) (actual : Option Int) : Except String String := do
-  if failedBatch && entry.checksum.isNone then
-    throw "Cannot verify this file after a failed batch without a remote checksum."
+def verificationKind (entry : Listed) (failedBatch : Bool) : Except String String :=
+  match entry.checksum with
+  | some (kind, _) => .ok kind
+  | none => if failedBatch then .error "Cannot verify this file after a failed batch without a remote checksum."
+            else .ok "sha256"
+
+def verifiedSize (entry : Listed) (actual : Option Int) : Except String Int := do
   let some size := actual | throw "rclone did not download the listed file."
   if entry.size ≥ 0 && entry.size != size then throw "Download failed size verification."
-  return (entry.checksum.map Prod.fst).getD "sha256"
+  return size
 
 def verifyDigest (listed : Option Checksum) (actual : String) : Except String Checksum :=
   match listed with
