@@ -45,6 +45,7 @@ def entry(name: str = "photo.heic", data: bytes = b"media") -> dict[str, object]
         ("nested/download.jpg", False, "pics/nested/download.jpg"),
         ("screen.PNG", True, "screen/screen.PNG"),
         ("clip.MOV", False, "video/clip.MOV"),
+        ("clip.m\u212av", False, "video/clip.m\u212av"),
         ("clip.mp4", False, "video/clip.mp4"),
         ("sidecar.xmp", False, "sidecar.xmp"),
         ("download.webp", False, "download.webp"),
