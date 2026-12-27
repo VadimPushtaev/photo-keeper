@@ -77,10 +77,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Test concrete values and private methods directly, as specified in AGENTS.md.
 "tests/**" = ["S101", "SLF001", "PLR2004"]
-"tests/test_layout.py" = ["RUF001", "S301"]  # Unicode lookalikes and local pickle fixtures.
-# The CLI writes to stdout and logs concise errors for expected failures.
-"src/photo_keeper/command_line.py" = ["T201", "TRY400"]
-"src/photo_keeper/{local,remote}/{cleanup,step_processor}.py" = ["TRY400"]  # Per-file errors.
+"tests/test_layout.py" = ["RUF001"]  # Unicode lookalikes in date directories.
 "scripts/deploy.py" = ["INP001", "T201", "S603", "S607"]  # Standalone installer runs git and pip.
 "build.py" = ["S603", "S607"]  # Lake, Lean and the compiler are selected by the build environment.
 "wheel_backend.py" = ["S603"]  # Invoke auditwheel with the active Python executable.
