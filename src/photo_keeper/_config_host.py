@@ -1,12 +1,11 @@
-"""Preserve Python's TOML grammar, POSIX filename encoding and user database lookup."""
+"""Preserve Python's TOML grammar, TOML value types and source order."""
 
 import json
 import math
 import tomllib
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
-from photo_keeper.bindings.timestamps import host_time
 from photo_keeper.json_value import JsonValue
 
 type Toml = str | int | float | date | time | list[Toml] | dict[str, Toml]
@@ -19,7 +18,20 @@ def syntax(value: Toml) -> JsonValue:
     if isinstance(value, list):
         return [syntax(item) for item in value]
     if isinstance(value, datetime):
-        wall, (zone, offset) = host_time(value)
+        tick = timedelta(microseconds=1)
+        wall = (
+            timedelta(
+                days=value.toordinal(),
+                hours=value.hour,
+                minutes=value.minute,
+                seconds=value.second,
+                microseconds=value.microsecond,
+            )
+            // tick
+        )
+        delta = value.utcoffset()
+        offset = None if delta is None else delta // tick
+        zone = 0 if offset is None else offset + timedelta(days=1) // tick + 2
         return {"timestamp": [wall, [zone, offset]]}
     if isinstance(value, (date, time)) or (isinstance(value, float) and not math.isfinite(value)):
         return None
@@ -34,25 +46,3 @@ def read_document(raw: bytes) -> str:
     except (OSError, ValueError) as error:
         return json.dumps(str(error).encode("utf-8", "backslashreplace").decode())
     return json.dumps(syntax(table))
-
-
-def path_parts(raw: bytes) -> str:
-    path = Path(raw.decode("utf-8", "surrogatepass"))
-    pairs: list[tuple[list[int], list[int]]] = [
-        (
-            list(part.encode("utf-8", "surrogatepass")),
-            list(part.casefold().encode("utf-8", "surrogatepass")),
-        )
-        for part in path.parts
-    ]
-    return json.dumps(pairs)
-
-
-def expand_path(raw: bytes) -> bytes:
-    path = Path(raw.decode("utf-8", "surrogatepass")).expanduser()
-    return str(path).encode("utf-8", "surrogatepass")
-
-
-def config_directory(raw: bytes) -> bytes:
-    path = Path(raw.decode("utf-8", "surrogatepass")).resolve().parent
-    return str(path).encode("utf-8", "surrogatepass")
