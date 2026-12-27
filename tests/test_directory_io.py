@@ -20,3 +20,10 @@ def test_scandir__retains_raw_names_and_never_follows_symlinks(tmp_path: Path) -
     assert result == {name: ("file", 0), "sub": ("directory", 0), "link": ("other", 0)}
     with pytest.raises(NotADirectoryError):
         scandir(os.fsencode(link))
+
+
+def test_scandir__filters_unrelated_archive_entries_before_serialization(tmp_path: Path) -> None:
+    for name in ("notes", "2024", "23", "2025"):
+        (tmp_path / name).mkdir()
+    rows = json.loads(scandir(os.fsencode(tmp_path), "[0-9]{4}"))
+    assert {bytes.fromhex(hex_name) for hex_name, _ in rows} == {b"2024", b"2025"}

@@ -2,9 +2,11 @@
 
 import json
 import os
+import re
 
 
-def scandir(path: bytes) -> str:
+def scandir(path: bytes, pattern: str = "") -> str:
+    accepts = re.compile(pattern).fullmatch if pattern else None
     directory = os.open(
         path.decode("utf-8", "surrogatepass"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     )
@@ -12,6 +14,8 @@ def scandir(path: bytes) -> str:
         with os.scandir(directory) as entries:
             rows = []
             for entry in entries:
+                if accepts is not None and not accepts(entry.name):
+                    continue
                 number = 0
                 try:
                     if entry.is_dir(follow_symlinks=False):

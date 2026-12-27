@@ -10,8 +10,8 @@ structure Entry where
   kind : String
   errno : Nat
 
-def entries (path : ByteArray) : IO (Array Entry) := do
-  let json ← (← call "photo_keeper._directory_io" "scandir" #[← Py.ofBytes path]).toString'
+def entries (path : ByteArray) (pattern : String := "") : IO (Array Entry) := do
+  let json ← (← call "photo_keeper._directory_io" "scandir" #[← Py.ofBytes path, ← Py.ofString pattern]).toString'
   let rows : Array (String × (String × Nat)) ← IO.ofExcept (Lean.Json.parse json >>= Lean.fromJson?)
   return rows.map fun (hex, kind, number) => ⟨fromHex hex, kind, number⟩
 
@@ -37,8 +37,8 @@ def folders (layout : Layout) : IO (Array Layout.Folder) := do
   let failure ← IO.mkRef (Option.none : Option IO.Error)
   let fs : Layout.FileSystem := {
     kind := fun p => disk failure (fileKind p)
-    entries := fun p _pattern => disk failure do
-      return (← entries p).filterMap fun e =>
+    entries := fun p pattern => disk failure do
+      return (← entries p pattern).filterMap fun e =>
         if e.errno != 0 then some (e.name, some e.errno)
         else if e.kind == "directory" then some (e.name, none)
         else none
