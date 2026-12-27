@@ -3,10 +3,8 @@
 import errno
 import os
 import subprocess
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -82,8 +80,7 @@ def test_run__rechecks_a_file_when_directory_entry_type_is_unknown(
     (raw / ".photo-keeper-tmp").write_bytes(b"internal")
     scan = os.scandir
 
-    @contextmanager
-    def flaky_scan(path: str | int) -> Iterator[Iterator[os.DirEntry[str]]]:
+    def flaky_scan(path: str | int) -> MagicMock:
         with scan(path) as iterator:
             rows: list[os.DirEntry[str]] = []
             for entry in iterator:
@@ -94,7 +91,10 @@ def test_run__rechecks_a_file_when_directory_entry_type_is_unknown(
                     rows.append(proxy)
                 else:
                     rows.append(entry)
-            yield iter(rows)
+        listing = MagicMock()
+        listing.__enter__.return_value = listing
+        listing.__iter__.return_value = iter(rows)
+        return listing
 
     monkeypatch.setattr(os, "scandir", flaky_scan)
     assert main(command) == 0
