@@ -19,4 +19,15 @@ theorem selected_listing (l : Listing) (w : ModifiedWindow Bindings.HostTime)
     simpa using ModifiedWindow.collect_result w Bindings.compareHostTime
       Listed.timestamp l.rows.toList [] 0 rows n h
 
+/-- Cleanup consults every same-size checksum, including unknown ones, in upstream listing order. -/
+theorem presence_preserves_upstream_rows (listings : List Listing) (size : Int) :
+    (Listing.presence listings).bySize.getD size [] =
+      listings.flatMap fun l => (l.rows.toList.filter (fun r => r.size == size)).map (·.checksum) := by
+  induction listings with
+  | nil => simp [Listing.presence]
+  | cons l ls ih =>
+    change (l.rows.foldr _ (Listing.presence ls)).bySize.getD size [] = _
+    rw [← Array.foldr_toList, prepend_rows_at_size, ih]
+    rfl
+
 end PhotoKeeper.Remote

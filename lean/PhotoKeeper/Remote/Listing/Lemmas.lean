@@ -11,4 +11,14 @@ theorem bounded_selection (l : Listing) (w : ModifiedWindow Bindings.HostTime) :
   | none => simp [Listing.select, h]
   | some pair => obtain ⟨_, _⟩ := pair; simp [Listing.select, h]
 
+theorem prepend_rows_at_size (rows : List Listed) (p : Presence) (size : Int) :
+    (rows.foldr (fun r acc => acc.prepend r.folded r.size r.checksum) p).bySize.getD size [] =
+      (rows.filter (fun r => r.size == size)).map (·.checksum) ++ p.bySize.getD size [] := by
+  induction rows with
+  | nil => simp
+  | cons r rs ih =>
+    simp only [Presence.prepend] at ih
+    by_cases h : r.size = size <;>
+      simp [Presence.prepend, Std.HashMap.getD_insert, h, ih]
+
 end PhotoKeeper.Remote
