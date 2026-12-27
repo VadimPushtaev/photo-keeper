@@ -54,3 +54,21 @@ def test_run__existing_alternate_survives_preview_cleanup_and_retry(
     assert not (archive / "trip.jpg").exists()
     assert main(command) == 0
     assert "raw_deleted=0" in capfd.readouterr().out
+
+
+def test_run__one_unsafe_byte_path_does_not_hide_other_files(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    raw, archive, command = local_chain(tmp_path)
+    name = os.fsdecode(b"camera-\xff")
+    (raw / name).mkdir()
+    unsafe = raw / name / "one.jpg"
+    unsafe.write_bytes(b"keep")
+    (archive / name).symlink_to(tmp_path / "missing", target_is_directory=True)
+    (raw / "good.jpg").write_bytes(b"good")
+    assert main(command) == 1
+    assert str(unsafe) in caplog.text
+    assert str(archive / name) in caplog.text
+    assert unsafe.read_bytes() == b"keep"
+    assert (archive / "good.jpg").read_bytes() == b"good"
+    assert not (raw / "good.jpg").exists()
