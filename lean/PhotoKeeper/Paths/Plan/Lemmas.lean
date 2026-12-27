@@ -2,6 +2,9 @@ import PhotoKeeper.Paths.Plan
 
 namespace PhotoKeeper.Paths
 
+/-- For a step that reads the previous outputs, the plan lists publish access to this step's outputs
+first, then read or delete access to every previous output according to the deletion flag. The
+remaining steps inherit this step's outputs. -/
 theorem previous_accesses (outs previous : List Layout) (delete : Bool) (rest : List PlanStep) :
     lockAccesses (⟨none, outs, delete⟩ :: rest) previous =
       outs.map (⟨·, .publish⟩) ++ previous.map (⟨·, if delete then .delete else .read⟩) ++
@@ -16,11 +19,15 @@ def overlapsAt (steps : List PlanStep) (guarded : List Layout) (i : Nat) : Bool 
       (earlier.source.filter isAbsolute).toList.any out.overlaps) ||
     guarded.any out.overlaps
 
+/-- The first step has an overlap exactly when one of its outputs overlaps its explicit absolute
+source or one of the already protected layouts. -/
 theorem overlapsAt_zero (step : PlanStep) (rest : List PlanStep) (guarded : List Layout) :
     overlapsAt (step :: rest) guarded 0 =
       step.outputs.any (fun out => ((step.source.filter isAbsolute).toList ++ guarded).any out.overlaps) := by
   simp [overlapsAt]
 
+/-- To check a later step for overlap, first add the current step's outputs and any explicit
+absolute source to the protected layouts, then check one position earlier in the remaining list. -/
 theorem overlapsAt_succ (step : PlanStep) (rest : List PlanStep) (guarded : List Layout) (i : Nat) :
     overlapsAt (step :: rest) guarded (i + 1) =
       overlapsAt rest (step.outputs ++ ((step.source.filter isAbsolute).toList ++ guarded)) i := by
@@ -32,6 +39,9 @@ theorem overlapsAt_succ (step : PlanStep) (rest : List PlanStep) (guarded : List
   funext out
   ac_rfl
 
+/-- Starting at any step number with any list of protected layouts, the reported number is the
+starting number plus the index of the earliest overlapping step. If no step overlaps, the search
+returns no result. -/
 theorem firstOverlap_eq_find (steps : List PlanStep) (guarded : List Layout) (number : Nat) :
     firstOverlap steps guarded number =
       ((List.range steps.length).find? (overlapsAt steps guarded)).map (number + ·) := by

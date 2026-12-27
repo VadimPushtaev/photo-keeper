@@ -2,6 +2,8 @@ import PhotoKeeper.Remote.Presence
 
 namespace PhotoKeeper.Remote
 
+/-- After reading a checksum for one algorithm, looking up any algorithm still gives the same digest
+as before when cache misses are filled by the same digest function. -/
 theorem cached_read_preserves_digest (known : List Checksum) (digest : String → String)
     (kind other : String) :
     (((readSum (m := Id) digest known kind).2.lookup other).getD (digest other)) =
@@ -14,6 +16,8 @@ theorem cached_read_preserves_digest (known : List Checksum) (digest : String �
     · have distinct : (other == kind) = false := by simpa using Ne.symm same
       simp [readSum, h, bind, pure, List.lookup_cons, distinct]
 
+/-- If the upstream checksum search reports no match, every row has a checksum and its expected
+digest differs from the cached or computed digest for that row's algorithm. -/
 theorem matches_false_requires_different_content (known : List Checksum) (digest : String → String)
     (rows : List (Option Checksum)) (absent : matchesUpstream (m := Id) digest known rows = false) :
     ∀ row ∈ rows, ∃ kind expected, row = some (kind, expected) ∧

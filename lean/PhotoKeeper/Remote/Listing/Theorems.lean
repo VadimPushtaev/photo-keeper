@@ -3,8 +3,9 @@ import PhotoKeeper.ModifiedWindow.Lemmas
 
 namespace PhotoKeeper.Remote
 
-/-- Selection keeps complete records in their original order, including duplicates.
-The missing count covers only entries whose modification time is unavailable. -/
+/-- If filtering a listing by a window succeeds, the result contains exactly the rows whose
+timestamps fall inside the window, in their original order with duplicates preserved. The missing
+count equals the number of rows without a timestamp. -/
 theorem selected_listing (l : Listing) (w : ModifiedWindow Time.HostTime)
     (kept : Array Listed) (missing : Nat) (ok : l.select (some w) = some (kept, missing)) :
     kept.toList = l.rows.toList.filter (fun r =>
@@ -19,7 +20,8 @@ theorem selected_listing (l : Listing) (w : ModifiedWindow Time.HostTime)
     simpa using ModifiedWindow.collect_result w Time.compareHostTime
       Listed.timestamp l.rows.toList [] 0 rows n h
 
-/-- Cleanup consults every same-size checksum, including unknown ones, in upstream listing order. -/
+/-- For any given size, the upstream index contains one checksum entry for every row of that size,
+in listing order across all snapshots, including rows with an unknown checksum. -/
 theorem presence_preserves_upstream_rows (listings : List Listing) (size : Int) :
     (Listing.presence listings).bySize.getD size [] =
       listings.flatMap fun l => (l.rows.toList.filter (fun r => r.size == size)).map (·.checksum) := by

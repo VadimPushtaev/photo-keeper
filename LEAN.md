@@ -37,7 +37,7 @@ Keep each implementation file focused on one responsibility. For a module such a
 | [Overlap/Theorems.lean](lean/PhotoKeeper/Layout/Overlap/Theorems.lean) | High-level statements of the module's contract. Theorems in the file may use each other. If another module needs a result, put the reusable statement in `Lemmas.lean`. | `ancestor_overlaps_descendant` proves that a path overlaps every descendant. |
 | [Overlap/Tests.lean](lean/PhotoKeeper/Layout/Overlap/Tests.lean) | Concrete Lean propositions, usually written as `example`. Choose values that make the intended behavior easy to see. | A `{month}` component is incompatible with `"13"`. |
 
-Both lemmas and high-level theorems use Lean's `theorem` keyword. Their role and intended reuse determine which file they belong in.
+Both lemmas and high-level theorems use Lean's `theorem` keyword. Their role and intended reuse determine which file they belong in. Give every named lemma and theorem a `/-- … -/` doc comment immediately before the declaration and any attributes. State in plain English what it assumes and what it guarantees.
 
 ## Keeping effectful loops provable
 

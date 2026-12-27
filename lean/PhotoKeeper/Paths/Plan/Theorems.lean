@@ -2,6 +2,8 @@ import PhotoKeeper.Paths.Plan.Lemmas
 
 namespace PhotoKeeper.Paths
 
+/-- When a step deletes its inputs and reads from `previous`, its lock plan includes delete access
+for every layout output by the preceding step. -/
 theorem deleting_previous_protects_every_route (outs previous : List Layout) (path : Layout)
     (h : path ∈ previous) (rest : List PlanStep) :
     ⟨path, .delete⟩ ∈ lockAccesses (⟨none, outs, true⟩ :: rest) previous := by
@@ -9,6 +11,8 @@ theorem deleting_previous_protects_every_route (outs previous : List Layout) (pa
   simp only [List.mem_append]
   exact Or.inl (Or.inr (List.mem_map.mpr ⟨path, h, rfl⟩))
 
+/-- If any output of the current step overlaps an already protected layout, the search reports the
+current step's number immediately. -/
 theorem reject_overlapping_output (step : PlanStep) (guarded : List Layout) (o p : Layout)
     (ho : o ∈ step.outputs) (hp : p ∈ guarded) (h : o.overlaps p = true)
     (rest : List PlanStep) (n : Nat) :

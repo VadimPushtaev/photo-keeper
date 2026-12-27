@@ -2,6 +2,9 @@ import PhotoKeeper.ModifiedWindow
 
 namespace PhotoKeeper.ModifiedWindow
 
+/-- If collection succeeds, the result starts with the previously kept rows in reverse accumulator
+order, followed by the remaining rows whose timestamps fall inside the window, in input order. Each
+remaining row without a timestamp adds one to the starting missing count. -/
 theorem collect_result (w : ModifiedWindow τ) (cmp : τ → τ → Option Ordering)
     (stamp : α → Option τ) (rows acc : List α) (n : Nat) (kept : List α) (missing : Nat)
     (ok : w.collect cmp stamp rows acc n = some (kept, missing)) :
@@ -25,6 +28,8 @@ theorem collect_result (w : ModifiedWindow τ) (cmp : τ → τ → Option Order
           simpa [ht, hi, List.countP_cons, List.append_assoc] using
             ih (r :: acc) n (by simpa [collect, ht, hi] using ok)
 
+/-- If window membership can be decided for every timestamp, collection returns a result for any
+rows, previously kept rows, and starting missing count. -/
 theorem collect_defined (w : ModifiedWindow τ) (cmp : τ → τ → Option Ordering)
     (stamp : α → Option τ) (total : ∀ t, (w.includes cmp t).isSome)
     (rows acc : List α) (n : Nat) : (w.collect cmp stamp rows acc n).isSome := by
