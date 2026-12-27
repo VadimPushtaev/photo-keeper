@@ -139,7 +139,13 @@ def test_main__interruption_releases_active_run(
     )
     executable.chmod(0o700)
     monkeypatch.setenv("PATH", str(config_path.parent) + os.pathsep + os.environ["PATH"])
-    argv = [Path(sys.executable).with_name("photo-keeper"), "--config", config_path, "run", "first"]
+    argv: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config_path,
+        "run",
+        "first",
+    ]
     with subprocess.Popen(  # noqa: S603 -- Interrupt our own CLI and transport fixture.
         argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True
     ) as process:

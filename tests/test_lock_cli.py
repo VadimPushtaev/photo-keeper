@@ -29,7 +29,13 @@ def test_run__coordinates_with_legacy_lock_holder(
     registry = tmp_path / ".local/state/photo-keeper/locks"
     registry.mkdir(parents=True)
     record = registry / ".photo-keeper-run-old"
-    cli = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+    cli: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config,
+        "run",
+        "camera",
+    ]
     with record.open("w") as locked:
         fcntl.flock(locked, fcntl.LOCK_EX)
         json.dump([active, [[str(archive), True]]], locked)
@@ -54,7 +60,13 @@ def test_run__exclusive_destination_lock_and_no_follow(tmp_path: Path) -> None:
         '[[chains]]\nname="camera"\nenabled=true\n[[chains.steps]]\ntype="copy"\n'
         f'from={{local="{source}"}}\nto="{archive}"\n'
     )
-    args = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+    args: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config,
+        "run",
+        "camera",
+    ]
     lock = tmp_path / ".photo-keeper.lock"
     with lock.open("w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -100,7 +112,13 @@ def test_run__access_compatibility(
         fcntl.flock(handle, fcntl.LOCK_EX)
         json.dump(["older", [[str(tmp_path / active_path), mode]]], handle)
         handle.flush()
-        args = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+        args: list[str | Path] = [
+            Path(sys.executable).with_name("photo-keeper"),
+            "--config",
+            config,
+            "run",
+            "camera",
+        ]
         if dry:
             args.append("--dry-run")
         result = subprocess.run(args, capture_output=True, text=True, check=False)  # noqa: S603
@@ -135,7 +153,13 @@ def test_run__malformed_live_record_blocks_writes(tmp_path: Path, record: str) -
         fcntl.flock(handle, fcntl.LOCK_EX)
         handle.write(record)
         handle.flush()
-        cli = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "camera"]
+        cli: list[str | Path] = [
+            Path(sys.executable).with_name("photo-keeper"),
+            "--config",
+            config,
+            "run",
+            "camera",
+        ]
         result = subprocess.run(cli, capture_output=True, text=True, check=False)  # noqa: S603
     assert result.returncode == 1
     assert "active lock record" in result.stderr
@@ -168,7 +192,13 @@ def test_run__active_record_covers_previous_outputs_and_retains_filename_bytes(
     executable.chmod(0o700)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
-    cli = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "trip"]
+    cli: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config,
+        "run",
+        "trip",
+    ]
     subprocess.run(cli, check=True)  # noqa: S603
     name, access = json.loads(snapshot.read_text())
     assert name == "trip"
