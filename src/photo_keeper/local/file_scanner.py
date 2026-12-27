@@ -1,10 +1,17 @@
-from collections.abc import Iterator, Sequence
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    from photo_keeper._lean_runtime.library import Listing
+    from photo_keeper.layout import Layout
 
 from photo_keeper.bindings import conversions
 from photo_keeper.bindings.library import library
-from photo_keeper.layout import Layout
+from photo_keeper.bindings.listings import listing_row, snapshot
 from photo_keeper.local.local_file import LocalFile
-from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.local_storage import LocalStorage
 
 
@@ -46,16 +53,20 @@ class LocalFileScanner:
                 if not self.recursive:
                     break
 
-    def snapshot(self) -> Iterator[RemoteFile]:
+    def snapshot(self) -> Listing:
         storage = LocalStorage()
+        rows = []
         for item in self.files():
             LocalStorage.check_path(root=item.root, path=item.path)
-            yield RemoteFile(
-                path=item.relative,
-                size=item.path.stat().st_size,
-                modified=None,
-                checksum=("sha256", storage.digest(path=item.path, kind="sha256")),
+            rows.append(
+                listing_row(
+                    path=item.relative,
+                    size=item.path.stat().st_size,
+                    modified=None,
+                    checksum=("sha256", storage.digest(path=item.path, kind="sha256")),
+                )
             )
+        return snapshot(rows)
 
     @staticmethod
     def _ignore_missing(exc: OSError) -> None:

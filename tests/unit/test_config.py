@@ -11,6 +11,7 @@ from photo_keeper.config.step_config import StepConfig
 from photo_keeper.config.step_parser import StepParser
 from photo_keeper.layout import Layout
 from tests.fake_rclone import FakeRclone
+from tests.listing_helpers import preview
 
 
 def test__deletion_settings() -> None:
@@ -55,17 +56,17 @@ def bounds() -> tuple[datetime, datetime]:
         ("2025-02-01T02:00:00+02:00", False),
     ],
 )
-def test_select_remote_files__half_open_interval(
+def test_remote_plan__half_open_interval(
     *, bounds: tuple[datetime, datetime], stamp: str, expected: bool, remote: FakeRclone
 ) -> None:
     step = StepConfig(
         kind="copy", source="cloud:in", destination=Layout(Path("/archive")), window=bounds
     )
     entry = remote.add(path="photo.jpg", modified=datetime.fromisoformat(stamp))
-    assert step.select_remote_files([entry]) == ([entry] if expected else [])
+    assert preview(step, [entry]) == ([b"photo.jpg"] if expected else [])
 
 
-def test_select_remote_files__preserves_order_and_skips_missing_timestamps(
+def test_remote_plan__preserves_order_and_skips_missing_timestamps(
     bounds: tuple[datetime, datetime], remote: FakeRclone
 ) -> None:
     step = StepConfig(
@@ -76,7 +77,7 @@ def test_select_remote_files__preserves_order_and_skips_missing_timestamps(
     missing = remote.add(path="missing.jpg", modified=None)
     first = remote.add(path="first.jpg", modified=start)
     outside = remote.add(path="outside.jpg", modified=stop)
-    assert step.select_remote_files([last, missing, first, outside]) == [last, first]
+    assert preview(step, [last, missing, first, outside]) == [b"last.jpg", b"first.jpg"]
 
 
 def test_parse__previous_requires_an_earlier_step(tmp_path: Path) -> None:

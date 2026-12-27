@@ -1,14 +1,19 @@
 import json
 import subprocess
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from photo_keeper.bindings.library import library
+from photo_keeper.bindings.listings import folded_name
+from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.json_value import JsonValue
+from photo_keeper.layout import Layout
 from photo_keeper.remote.rclone import Rclone
+from tests.listing_helpers import preview_listing
 
 
 @pytest.fixture
@@ -39,11 +44,16 @@ def test_list_files__uses_named_remote(*, process: Mock, tmp_path: Path, recursi
     files = Rclone(config_file=config).list_files(
         source="dropbox:Camera Uploads", recursive=recursive
     )
-    assert len(files) == 1
-    assert files[0].path == Path("Москва/Фото.jpg")
-    assert files[0].size == 123
-    assert files[0].modified == datetime.fromisoformat("2026-12-31T23:59:59.123456+02:00")
-    assert files[0].checksum == ("dropbox", "a" * 64)
+    stamp = datetime.fromisoformat("2026-12-31T23:59:59.123456+02:00")
+    step = StepConfig(
+        kind="copy",
+        source="cloud:",
+        destination=Layout(tmp_path),
+        window=(stamp, stamp + timedelta(microseconds=1)),
+    )
+    assert preview_listing(step, files) == ["Москва/Фото.jpg".encode()]
+    index = library.upstream_index([files])
+    assert library.upstream_match(index, "", "123", [("dropbox", "a" * 64)]) == (True, None)
     flags = ["--recursive"] if recursive else []
     process.assert_called_once_with(
         [
@@ -70,9 +80,9 @@ def test_with_request_limit__scopes_every_command(process: Mock, tmp_path: Path)
     limited = client.with_request_limit(0.5)
     source = "mailru:Camera Uploads"
     mock_listing(process, file_entry())
-    entries = limited.list_files(source=source, recursive=True)
-    limited.download_batch(source=source, entries=entries, target=tmp_path)
-    limited.delete_files(source=source, paths=[entries[0].path])
+    limited.list_files(source=source, recursive=True)
+    limited.download_batch(source=source, paths=[Path("Москва/Фото.jpg")], target=tmp_path)
+    limited.delete_files(source=source, paths=[Path("Москва/Фото.jpg")])
     client.list_files(source="dropbox:Camera Uploads", recursive=True)
 
     commands = [call.args[0] for call in process.call_args_list]
@@ -103,7 +113,12 @@ def test_listing_uses_available_supported_checksum(
     process: Mock, hashes: dict[str, JsonValue] | None, expected: tuple[str, str] | None
 ) -> None:
     mock_listing(process, file_entry(Hashes=hashes))
-    assert Rclone().list_files(source="cloud:", recursive=True)[0].checksum == expected
+    index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
+    if expected is None:
+        assert library.upstream_match(index, "", "123", []) == (True, None)
+    else:
+        assert library.upstream_match(index, "", "123", []) == (False, expected[0])
+        assert library.upstream_match(index, "", "123", [expected]) == (True, None)
 
 
 @pytest.mark.parametrize("timestamp", [None, "", "0001-01-01T00:00:00Z"])
@@ -111,9 +126,17 @@ def test_listing_can_represent_missing_modification_date(
     process: Mock, timestamp: str | None
 ) -> None:
     mock_listing(process, file_entry(ModTime=timestamp, Size=-1))
-    entry = Rclone().list_files(source="cloud:", recursive=True)[0]
-    assert entry.modified is None
-    assert entry.size == -1
+    files = Rclone().list_files(source="cloud:", recursive=True)
+    index = library.upstream_index([files])
+    assert library.upstream_match(index, "", "999", []) == (True, None)
+    stamp = datetime.fromisoformat("2025-01-01T00:00:00Z")
+    step = StepConfig(
+        kind="copy",
+        source="cloud:",
+        destination=Layout(Path("/archive")),
+        window=(stamp, stamp + timedelta(days=1)),
+    )
+    assert preview_listing(step, files) == []
 
 
 @pytest.mark.parametrize(
@@ -176,8 +199,10 @@ def test_download_batch__passes_literal_file_paths(
 ) -> None:
     mock_listing(process, file_entry(Path="sub/a [file].jpg"), file_entry(Path="#Фото.jpg "))
     client = Rclone()
-    entries = client.list_files(source=source, recursive=True)
-    client.download_batch(source=source, entries=entries, target=tmp_path)
+    client.list_files(source=source, recursive=True)
+    client.download_batch(
+        source=source, paths=[Path("sub/a [file].jpg"), Path("#Фото.jpg ")], target=tmp_path
+    )
     process.assert_called_with(
         [
             "rclone",
@@ -251,9 +276,14 @@ def test_listing_remote_root_excludes_the_reserved_holding_area(process: Mock) -
         file_entry(Path="inbox/photo.heic"),
         file_entry(Path=".photo-keeper-cleanup/hold/photo.heic"),
     )
-    assert [entry.path for entry in Rclone().list_files(source="cloud:", recursive=True)] == [
-        Path("inbox/photo.heic")
-    ]
+    index = library.upstream_index([Rclone().list_files(source="cloud:", recursive=True)])
+    assert library.upstream_match(index, folded_name(Path("inbox/photo.heic")), "0", []) == (
+        True,
+        None,
+    )
+    assert library.upstream_match(
+        index, folded_name(Path(".photo-keeper-cleanup/hold/photo.heic")), "0", []
+    ) == (False, None)
 
 
 def test_delete_files__passes_literal_verified_paths(process: Mock) -> None:
@@ -298,11 +328,11 @@ def test__manifest__preserves_order_and_literal_filenames() -> None:
 
 
 def test__parse_file__prefers_strongest_valid_hash() -> None:
-    entry = Rclone._parse_file(
+    path, row = Rclone._parse_file(
         file_entry(Hashes={"sha256": "bad", "md5": "B" * 32, "sha1": "A" * 40})
     )
-    assert entry.path == Path("Москва/Фото.jpg")
-    assert entry.checksum == ("sha1", "a" * 40)
+    assert path == Path("Москва/Фото.jpg")
+    assert row["checksum"] == ["sha1", "a" * 40]
 
 
 def test__run__preserves_exit_code_and_stderr(process: Mock) -> None:

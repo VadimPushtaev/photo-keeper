@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from photo_keeper.bindings.library import library
 from photo_keeper.chain.executed_step import ExecutedStep
 from photo_keeper.chain.run_result import RunResult
 from photo_keeper.chain.runner import ChainRunner
@@ -14,6 +15,7 @@ from photo_keeper.layout import Layout
 from photo_keeper.local.sort_result import SortResult
 from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
+from tests.listing_helpers import listing, presence
 
 
 def test_resolved_steps__expands_monthly_chain(tmp_path: Path) -> None:
@@ -38,11 +40,18 @@ def test_snapshot__preview_uses_saved_listing_and_cleanup_refreshes_it(
 ) -> None:
     assert isinstance(copy_step.source, str)
     saved = remote.add(path="first.jpg")
-    run = ExecutedStep(step=copy_step, source=copy_step.source, client=remote, remote_files=[saved])
+    run = ExecutedStep(
+        step=copy_step, source=copy_step.source, client=remote, remote_files=listing(saved)
+    )
     added = remote.add(path="second.jpg")
-    assert run.snapshot(dry_run=True) == [saved]
+    assert run.snapshot(dry_run=True) is run.remote_files
     assert remote.list_calls == []
-    assert run.snapshot(dry_run=False) == [saved, added]
+    fresh = library.upstream_index([run.snapshot(dry_run=False)])
+    for member in (saved, added):
+        assert library.upstream_match(fresh, member.path.as_posix().encode().hex(), "0", []) == (
+            True,
+            None,
+        )
     assert remote.list_calls == [(copy_step.source, copy_step.recursive)]
 
 
@@ -66,7 +75,7 @@ class TestUpstreamFiles:
         first = remote.add(path="Trip/STRAẞE.jpg", size=5)
         second = remote.add(path="other.jpg", size=5)
         unknown = remote.add(path="unknown.jpg", size=-1)
-        upstream = UpstreamFiles(entries=[first, second, unknown], storage=LocalStorage())
+        upstream = UpstreamFiles(entries=presence(first, second, unknown), storage=LocalStorage())
         assert upstream.contains(
             path=Path("unused"), relative=Path("trip/strasse.jpg"), size=0, checksum=("md5", "x")
         )
@@ -85,7 +94,7 @@ class TestUpstreamFiles:
         )
         local = tmp_path / "renamed.jpg"
         local.write_bytes(b"abc")
-        upstream = UpstreamFiles(entries=[earlier], storage=LocalStorage())
+        upstream = UpstreamFiles(entries=presence(earlier), storage=LocalStorage())
         assert (
             upstream.contains(
                 path=local,
@@ -132,13 +141,13 @@ class TestChainRunner:
             step=earlier_step,
             source=earlier_step.source,
             client=remote,
-            remote_files=[entry] if still_upstream else [],
+            remote_files=listing(entry) if still_upstream else listing(),
         )
         current = ExecutedStep(
             step=replace(copy_step, delete_source=True),
             source=copy_step.source,
             client=remote,
-            remote_files=[entry],
+            remote_files=listing(entry),
         )
         result = RunResult()
         ChainRunner(client=remote)._clean_steps(

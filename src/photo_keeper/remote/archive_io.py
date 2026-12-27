@@ -54,7 +54,7 @@ class ArchiveIO:
     def choose(self, target: Path, size: str, kind: str, digest: str, /) -> tuple[Path, bool]:
         return self.publisher.choose(target=target, size=int(size), checksum=(kind, digest))
 
-    def publish(  # noqa: PLR0913
+    def publish(  # noqa: PLR0913, PLR0917
         self,
         preferred: Path,
         target: Path,

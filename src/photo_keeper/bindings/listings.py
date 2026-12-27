@@ -38,4 +38,5 @@ def listing_row(
 
 
 def snapshot(rows: Iterable[dict[str, JsonValue]]) -> "Listing":
-    return library.remote_listing(json.dumps(list(rows)))
+    batch: list[dict[str, JsonValue]] = list(rows)
+    return library.remote_listing(json.dumps(batch))

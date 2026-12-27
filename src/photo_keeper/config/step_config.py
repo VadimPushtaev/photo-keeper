@@ -1,14 +1,16 @@
-import logging
+from __future__ import annotations
+
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from photo_keeper.bindings.step_values import StepFields, StepOptions
 from photo_keeper.bindings.timestamps import host_time
 from photo_keeper.config.config_error import ConfigError
-from photo_keeper.layout import Layout
-from photo_keeper.remote.remote_file import RemoteFile
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from photo_keeper._lean_runtime.library import RemotePlan
+    from photo_keeper.layout import Layout
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,26 +42,9 @@ class StepConfig(StepFields):
         slots = self._options.output_slots()
         return tuple(self.destination if i is None else self.routes[i][1] for i in slots)
 
-    def select_remote_files(self, entries: list[RemoteFile]) -> list[RemoteFile]:
-        # Encode and resolve positions against the same snapshot. Unrestricted steps need none.
-        listing = tuple(entries) if self.window is not None else ()
-        result = self._options.select_rows(
-            [None if entry.modified is None else host_time(entry.modified) for entry in listing]
+    def remote_plan(self, *, batch_size: int) -> RemotePlan:
+        return self.destination.remote_plan(
+            capture=self.date_source == "capture",
+            batch_size=batch_size,
+            bounds=self._options.bounds,
         )
-        if result is None:
-            raise TypeError("can't compare offset-naive and offset-aware datetimes")
-        indices, missing = result
-        if indices is None:
-            return entries
-        if self.window is not None:
-            start, stop = self.window
-            logger.info(
-                "Modification window [%s, %s): %d eligible, %d outside, "
-                "%d without a modification time.",
-                start.isoformat(),
-                stop.isoformat(),
-                len(indices),
-                len(listing) - len(indices) - missing,
-                missing,
-            )
-        return [listing[index] for index in indices]

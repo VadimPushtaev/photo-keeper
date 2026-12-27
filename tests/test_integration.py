@@ -245,7 +245,13 @@ def test_run__fresh_upstream_blocks_remote_deletion_by_name_or_content(
         '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "fixture:camera" }\n'
         f'to = "{archive}"\ndelete_source = true\n'
     )
-    args = [Path(sys.executable).with_name("photo-keeper"), "--config", config, "run", "trip"]
+    args: list[str | Path] = [
+        Path(sys.executable).with_name("photo-keeper"),
+        "--config",
+        config,
+        "run",
+        "trip",
+    ]
     subprocess.run(args, check=True)
     assert "source_deleted=1" in capfd.readouterr().out
     assert {p.name for p in camera.iterdir()} == {"STRASSE.jpg", "renamed.jpg"}

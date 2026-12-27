@@ -1,11 +1,18 @@
+from __future__ import annotations
+
 import logging
-from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from photo_keeper.chain.upstream_files import UpstreamFiles
 from photo_keeper.errors import KeeperError
-from photo_keeper.local.sorted_copy import SortedCopy
-from photo_keeper.remote.rclone import Rclone
-from photo_keeper.remote.remote_file import RemoteFile
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from photo_keeper._lean_runtime.library import Presence
+    from photo_keeper.local.sorted_copy import SortedCopy
+    from photo_keeper.remote.rclone import Rclone
+
 from photo_keeper.storage.local_storage import LocalStorage
 from photo_keeper.storage.remote_checksum_storage import RemoteChecksumStorage
 
@@ -13,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class LocalCleanup:
-    def __init__(self, *, client: Rclone, upstream: Sequence[RemoteFile]) -> None:
+    def __init__(self, *, client: Rclone, upstream: Presence) -> None:
         self.storage = RemoteChecksumStorage(client=client)
         self.upstream = UpstreamFiles(entries=upstream, storage=self.storage)
 

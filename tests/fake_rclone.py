@@ -2,11 +2,15 @@ import hashlib
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TypedDict, Unpack, override
+from typing import TYPE_CHECKING, TypedDict, Unpack, override
 
 from photo_keeper.errors import KeeperError
 from photo_keeper.remote.rclone import Rclone
-from photo_keeper.remote.remote_file import RemoteFile
+from tests.listed_file import RemoteFile
+from tests.listing_helpers import listing
+
+if TYPE_CHECKING:
+    from photo_keeper._lean_runtime.library import Listing
 
 
 class FileMetadata(TypedDict, total=False):
@@ -55,9 +59,9 @@ class FakeRclone(Rclone):
         return self.entries[-1]
 
     @override
-    def list_files(self, *, source: str, recursive: bool) -> list[RemoteFile]:
+    def list_files(self, *, source: str, recursive: bool) -> "Listing":
         self.list_calls.append((source, recursive))
-        return list(self.entries)
+        return listing(*self.entries)
 
     @override
     def delete_files(self, *, source: str, paths: Sequence[Path]) -> None:
@@ -65,13 +69,13 @@ class FakeRclone(Rclone):
         self.entries = [entry for entry in self.entries if entry.path not in paths]
 
     @override
-    def download_batch(self, *, source: str, entries: Sequence[RemoteFile], target: Path) -> None:
-        self.batches.append(tuple(entry.path for entry in entries))
+    def download_batch(self, *, source: str, paths: Sequence[Path], target: Path) -> None:
+        self.batches.append(tuple(paths))
         failed = False
-        for entry in entries:
-            self.downloads.append((source, entry.path))
-            data = self.payloads[entry.path]
-            staged = target / entry.path
+        for path in paths:
+            self.downloads.append((source, path))
+            data = self.payloads[path]
+            staged = target / path
             staged.parent.mkdir(parents=True, exist_ok=True)
             if isinstance(data, BaseException):
                 staged.write_bytes(b"partial")

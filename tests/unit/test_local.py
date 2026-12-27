@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from photo_keeper.bindings.library import library
 from photo_keeper.config.step_config import StepConfig
 from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
@@ -10,10 +11,10 @@ from photo_keeper.local.cleanup import LocalCleanup
 from photo_keeper.local.file_scanner import LocalFileScanner
 from photo_keeper.local.sorted_copy import SortedCopy
 from photo_keeper.local.step_processor import LocalStepProcessor
-from photo_keeper.remote.remote_file import RemoteFile
 from photo_keeper.storage.file_publisher import FilePublisher
 from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
+from tests.listing_helpers import presence
 
 
 def test_destination__inherits_year_zero_and_falls_back_to_file_month(tmp_path: Path) -> None:
@@ -31,7 +32,7 @@ def test_destination__inherits_year_zero_and_falls_back_to_file_month(tmp_path: 
 class TestLocalCleanup:
     def test_init(self, tmp_path: Path, remote: FakeRclone) -> None:
         entries = [remote.add(path="DCIM/PHOTO.JPG")]
-        cleanup = LocalCleanup(client=remote, upstream=entries)
+        cleanup = LocalCleanup(client=remote, upstream=presence(*entries))
         entries.clear()
         assert cleanup.upstream.contains(
             path=tmp_path / "photo.jpg",
@@ -93,14 +94,12 @@ class TestLocalFileScanner:
         folder.mkdir()
         (folder / "a.jpg").write_bytes(b"xyz")
         scanner = LocalFileScanner(layouts=(Layout(tmp_path / "{year}"),), recursive=False)
-        assert list(scanner.snapshot()) == [
-            RemoteFile(
-                path=Path("a.jpg"),
-                size=3,
-                modified=None,
-                checksum=("sha256", hashlib.sha256(b"xyz").hexdigest()),
-            )
-        ]
+        index = library.upstream_index([scanner.snapshot()])
+        assert library.upstream_match(index, b"a.jpg".hex(), "0", []) == (True, None)
+        assert library.upstream_match(
+            index, "", "3", [("sha256", hashlib.sha256(b"xyz").hexdigest())]
+        ) == (True, None)
+        assert library.upstream_match(index, "", "3", [("sha256", "different")]) == (False, None)
 
     def test__ignore_missing__propagates_other_walk_errors(self) -> None:
         assert LocalFileScanner._ignore_missing(FileNotFoundError()) is None

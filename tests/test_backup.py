@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from threading import Barrier
+from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
@@ -22,7 +23,9 @@ from photo_keeper.errors import KeeperError
 from photo_keeper.layout import Layout
 from photo_keeper.locking.run_locks import RunLocks
 from photo_keeper.media.media_reader import MediaReader
-from photo_keeper.remote.remote_file import RemoteFile
+
+if TYPE_CHECKING:
+    from photo_keeper._lean_runtime.library import Listing
 from photo_keeper.storage.local_storage import LocalStorage
 from tests.fake_rclone import FakeRclone
 
@@ -362,7 +365,7 @@ def test_disjoint_chains_can_copy_at_the_same_time(
     mailru_remote.add(path="mailru.jpg")
     original_list = remote.list_files
 
-    def list_while_mailru_runs(*, source: str, recursive: bool) -> list[RemoteFile]:
+    def list_while_mailru_runs(*, source: str, recursive: bool) -> "Listing":
         assert ChainRunner(client=mailru_remote).run(chain=mailru).copied == 1
         return original_list(source=source, recursive=recursive)
 

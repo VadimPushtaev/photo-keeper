@@ -1,23 +1,21 @@
-from collections.abc import Sequence
-from pathlib import Path
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 
 from photo_keeper.bindings.library import library
-from photo_keeper.bindings.listings import folded_name, listing_row, snapshot
-from photo_keeper.remote.remote_file import RemoteFile
-from photo_keeper.storage.local_storage import LocalStorage
+from photo_keeper.bindings.listings import folded_name
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from photo_keeper._lean_runtime.library import Presence
+    from photo_keeper.storage.local_storage import LocalStorage
 
 
 class UpstreamFiles:
-    def __init__(self, *, entries: Sequence[RemoteFile], storage: LocalStorage) -> None:
+    def __init__(self, *, entries: Presence, storage: LocalStorage) -> None:
         self.storage = storage
-        self.index = library.upstream_index(
-            [
-                snapshot(
-                    listing_row(path=e.path, size=e.size, modified=None, checksum=e.checksum)
-                    for e in entries
-                )
-            ]
-        )
+        self.index = entries
 
     def contains(self, *, path: Path, relative: Path, size: int, checksum: tuple[str, str]) -> bool:
         known = [checksum]

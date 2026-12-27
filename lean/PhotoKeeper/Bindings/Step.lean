@@ -5,7 +5,7 @@ import PhotoKeeper.Bindings.Step.Selection
 namespace PhotoKeeper.Bindings
 open LeanPy
 
-derive_python RemoteFile, StepConfig
+derive_python StepConfig
 
 /-- Python keeps the original layout objects. A slot identifies the destination
 (`none`) or a route's position, including duplicate route names or layouts. -/
