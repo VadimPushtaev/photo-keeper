@@ -31,7 +31,7 @@ private def process (client : App.Client) (op : String) (args : Array ByteArray)
   let mut argv := #[← Py.ofString "rclone"]
   if let some cfg := client.config then argv := argv ++ #[← Py.ofString "--config", ← Storage.pyPath cfg]
   if let some rate := client.rate then
-    argv := argv ++ #[← Py.ofString "--tpslimit", ← Py.ofString (← (← Py.ofFloat rate).str),
+    argv := argv ++ #[← Py.ofString "--tpslimit", ← Py.ofString rate,
       ← Py.ofString "--tpslimit-burst", ← Py.ofString "1"]
   argv := (argv.push (← Py.ofString op)) ++ (← args.mapM Storage.pyPath)
   let stdin ← match input with
@@ -81,6 +81,6 @@ def hashsum (client : App.Client) (kind : String) (path : ByteArray) : IO String
     if let some value := String.fromUTF8? bytes then
       if let some length := RcloneListing.algorithms.lookup kind then
         if RcloneListing.validDigest length value then return value.toLower
-  throw <| IO.userError s!"rclone returned an invalid {kind} checksum for {Storage.pathText path}."
+  throw <| Storage.pathError (s!"rclone returned an invalid {kind} checksum for ".toUTF8 ++ path ++ ".".toUTF8)
 
 end PhotoKeeper.Remote.Transport

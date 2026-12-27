@@ -35,6 +35,8 @@ def syntax(value: Toml) -> JsonValue:
         return {"timestamp": [wall, [zone, offset]]}
     if isinstance(value, (date, time)) or (isinstance(value, float) and not math.isfinite(value)):
         return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return {"number": str(value)}
     return value
 
 

@@ -70,10 +70,10 @@ def parseStep (v : Json) (label : String) (previous : Bool) : IO App.Step := do
   let rate ← (tbl.lookup "requests_per_second").mapM fun j => do
     if remote.isNone then fail s!"{label} requests_per_second requires a copy step with from.rclone."
     let bad := s!"{label} requests_per_second must be a positive finite number."
-    let .ok (n : Lean.JsonNumber) := j.getNum? | fail bad
-    let f := n.toFloat
-    if !(f > 0) || !f.isFinite then fail bad
-    return f
+    let .ok spelling := j.getObjValAs? String "number" | fail bad
+    let .ok n := Json.parse spelling >>= Json.getNum? | fail bad
+    unless validRate n do fail bad
+    return spelling
   if let some error := Bindings.windowError window then fail s!"{label} {error}"
   return {
     kind := StepConfig.normalizeKind kind

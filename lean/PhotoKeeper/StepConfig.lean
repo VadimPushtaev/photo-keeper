@@ -14,7 +14,7 @@ structure StepConfig (layout : Type := Layout) (time : Type := Int) where
   date_source : String := "capture"
   delete_source : Bool := false
   window : Option (ModifiedWindow time) := none
-  requests_per_second : Option Float := none
+  requests_per_second : Option String := none
 
 namespace StepConfig
 

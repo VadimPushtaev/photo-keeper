@@ -16,7 +16,7 @@ structure Inventory where
 
 structure Client where
   config : Option ByteArray := none
-  rate : Option Float := none
+  rate : Option String := none
 
 structure Counts where
   copied : Nat := 0

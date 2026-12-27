@@ -10,7 +10,12 @@ def table? (v : Json) : Option Table := (v.getObjValAs? Table "items").toOption
 def unknownKeys (table : Table) (allowed : List String) : List String :=
   ((table.map Prod.fst).filter (!allowed.contains ·)).mergeSort
 
-def fail {α} (message : String) : IO α := throw (IO.userError message)
+/-- All configuration diagnostics use filename-preserving errors. Host failures propagate separately. -/
+def isInvalid : IO.Error → Bool
+  | .otherError 0x504b _ => true
+  | _ => false
+
+def fail {α} (message : String) : IO α := throw (Storage.pathError message.toUTF8)
 
 def checkKeys (table : Table) (allowed : List String) (message : String) : IO Unit := do
   let unknown := unknownKeys table allowed
@@ -66,6 +71,13 @@ def remoteSource (v : Json) (label : String) : IO String := do
 def remoteRoot (s : String) : Bool :=
   let tail := (s.dropWhile (· != ':')).drop 1
   tail.toString.all (· == '/')
+
+/-- Python accepts rates up to the exact integer represented by the largest finite binary64. -/
+def maxRateInteger : Nat := (2^53 - 1) * 2^971
+
+/-- TOML numeric spelling retains a decimal mantissa and its scale, including huge integers. -/
+def validRate (n : Lean.JsonNumber) : Bool :=
+  0 < n.mantissa && n.mantissa.natAbs ≤ maxRateInteger * 10^n.exponent
 
 def dateSource (v : Json) (label : String) : IO String := do
   match v with
