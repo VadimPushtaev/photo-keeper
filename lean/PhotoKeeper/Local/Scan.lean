@@ -1,11 +1,10 @@
+import PhotoKeeper.Local.EntryPolicy
 import PhotoKeeper.Local.Traversal
 import PhotoKeeper.Storage.Scan
 import PhotoKeeper.Storage.Digest
 import PhotoKeeper.Remote.Listing
 
 namespace PhotoKeeper.Local
-
-def skipName (n : ByteArray) : Bool := ".photo-keeper".toUTF8.data.toList.isPrefixOf n.data.toList
 
 /-- Process one finite directory. Child folders belonging to another layout never enter this walk. -/
 def scanBatch (plan : Layout.ScanPlan) (folder : Layout.Folder) (root : ByteArray)
@@ -20,10 +19,10 @@ def scanBatch (plan : Layout.ScanPlan) (folder : Layout.Folder) (root : ByteArra
     let parts := dir.parts ++ [row.name]
     let rel := dir.relative ++ [row.name]
     if row.errno != 0 then throw (← Storage.entryError (Layout.joinParts parts) row.errno)
-    if row.kind == "directory" then
-      if recursive && !blocked.contains row.name then children := ⟨parts, rel⟩ :: children
-    else if row.kind == "file" && !skipName row.name then
-      files := files.push ⟨root, Layout.joinParts parts, Layout.joinParts rel, folder⟩
+    match classify recursive blocked row.kind row.name with
+    | .descend => children := ⟨parts, rel⟩ :: children
+    | .visit => files := files.push ⟨root, Layout.joinParts parts, Layout.joinParts rel, folder⟩
+    | .skip => pure ()
   return ⟨files, children.reverse⟩
 
 def scan [Inhabited α] (sources : List Layout) (recursive : Bool)
