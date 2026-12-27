@@ -1,3 +1,5 @@
+import PhotoKeeper.Remote.Archive.Tests
+import PhotoKeeper.Remote.Archive.Theorems
 import PhotoKeeper.Remote.Presence.Theorems
 import PhotoKeeper.Remote.Presence.Tests
 import PhotoKeeper.Layout.Template.Theorems
