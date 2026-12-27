@@ -31,6 +31,8 @@ for name, data in step.get("writes", {}).items():
     target.write_bytes(data.encode())
 for name, destination in step.get("links", {}).items():
     (Path(args[-1]) / name).symlink_to(destination)
+for name in step.get("read_only_directories", []):
+    (Path(args[-1]) / name).chmod(0o555)
 if step.get("interrupt_parent"):
     os.kill(os.getppid(), signal.SIGINT)
 sys.stdout.write(step.get("stdout", ""))

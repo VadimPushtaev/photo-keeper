@@ -430,3 +430,16 @@ def test_run__capture_lookup_avoids_provider_hash_when_archive_size_differs(
     report = counts(command(config, "run", "camera", "--dry-run"))
     assert (report["planned"], report["failed"]) == (1, 0)
     assert [args[0] for args, _ in remote.calls] == ["lsjson"]
+
+
+def test_run__removes_read_only_directories_left_by_rclone_after_filing(
+    tmp_path: Path, remote: ScriptedRclone
+) -> None:
+    config, root = remote_config(tmp_path)
+    remote.listing([listed("sub/photo.jpg", "img")])
+    remote.queue("copy", writes={"sub/photo.jpg": "img"}, read_only_directories=["sub"])
+
+    report = counts(command(config, "run", "camera"))
+    assert (report["copied"], report["failed"]) == (1, 0)
+    assert (root / "sub/photo.jpg").read_bytes() == b"img"
+    assert not list(root.glob(".photo-keeper-*"))
