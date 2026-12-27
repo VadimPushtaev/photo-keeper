@@ -3,8 +3,7 @@ import PhotoKeeper.App.Console
 namespace PhotoKeeper.Lock
 open LeanPy.Python
 
-def invoke (module name : String) (args : Array Py) : IO Py := do
-  (← import_ module).callMethod name args
+abbrev invoke := Storage.call
 
 def openHandle (path : Py) (create : Bool) : IO Py := do
   invoke "photo_keeper._lock_host" "open_lock" #[path, ← Py.ofBool create]
@@ -24,14 +23,5 @@ def missing (err : IO.Error) : Bool :=
   | .noFileOrDirectory .. => true
   | .userError msg => msg.startsWith "FileNotFoundError:"
   | _ => false
-
-def encoded (text : Py) : IO ByteArray := do
-  let data ← text.callMethod "encode" #[← Py.ofString "utf-8", ← Py.ofString "surrogatepass"]
-  let n := (← data.length).toNat
-  let mut bytes := ByteArray.emptyWithCapacity n
-  for i in [:n] do
-    let byte ← (← data.getItem (← Py.ofInt i)).toInt
-    bytes := bytes.push byte.toNat.toUInt8
-  return bytes
 
 end PhotoKeeper.Lock

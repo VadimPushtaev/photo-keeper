@@ -1,11 +1,10 @@
-import LeanPy.Python
+import PhotoKeeper.Storage.Host
+import Lean.Data.Json
 
 namespace PhotoKeeper.App
 open LeanPy.Python
 
-/-- Filenames may have surrogate-escaped bytes that cannot be represented in a Lean String. -/
-def hostText (bytes : ByteArray) : IO Py := do
-  (← Py.ofBytes bytes).callMethod "decode" #[← Py.ofString "utf-8", ← Py.ofString "surrogatepass"]
+abbrev hostText := Storage.pyPath
 
 private def logBytes (level : String) (message : ByteArray) : IO Unit := do
   let logger ← (← import_ "logging").callMethod "getLogger" #[← Py.ofString "photo_keeper"]
@@ -22,6 +21,17 @@ def interrupted (e : IO.Error) : Bool :=
   | .interrupted .. => true
   | .userError msg => msg.startsWith "KeyboardInterrupt:"
   | _ => false
+
+/-- Reserve an application error code for a diagnostic containing literal filename bytes. -/
+def pathError (message : ByteArray) : IO.Error :=
+  .otherError 0x504b (Lean.toJson (message.data.map UInt8.toNat)).compress
+
+def report (err : IO.Error) : IO Unit := do
+  if let .otherError 0x504b data := err then
+    if let .ok (bytes : Array Nat) := Lean.Json.parse data >>= Lean.fromJson? then
+      errorBytes ⟨bytes.map Nat.toUInt8⟩
+      return
+  error (toString err)
 
 def stdout (text : String) : IO Unit := do
   discard <| (← import_ "builtins").callMethod "print" #[← Py.ofString text]
