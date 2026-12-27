@@ -2,8 +2,9 @@ import PhotoKeeper.Remote.Presence.Lemmas
 
 namespace PhotoKeeper.Remote
 
-/-- An absent verdict rules out a matching name, unknown size, and every possible
-content match at the requested size. The listed or computed digest differs for every row. -/
+/-- If the upstream check reports a file absent, the index has no matching name and no entry of
+unknown size. Every row of the requested size has a checksum that differs from the file's supplied
+or computed digest for that algorithm. -/
 theorem absence_requires_evidence (p : Presence) (name : String) (size : Int)
     (sum : Checksum) (digest : String → String)
     (absent : p.containsM (m := Id) name size sum digest = false) :

@@ -2,8 +2,10 @@ import PhotoKeeper.Layout.Directory
 
 namespace PhotoKeeper.Layout
 
+/-- With no remaining path components, the path check succeeds immediately. -/
 theorem check_empty (fs : FileSystem) (start : Name) : checkPath fs start [] = pure () := rfl
 
+/-- If the next component is `.` or `..`, the path check immediately reports an escape. -/
 theorem check_escaping_component (fs : FileSystem) (start part : Name) (rest : List Name)
     (h : escapingPart part = true) :
     checkPath fs start (part :: rest) = throw WalkError.escape := by simp [checkPath, h]
