@@ -1,8 +1,12 @@
 """Local scanner and route precedence observed through the CLI."""
 
+import errno
 import os
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -68,3 +72,32 @@ def test_run__file_moved_before_its_turn_in_a_directory(
     assert main([*command, "--dry-run"]) == 0
     assert "sort_planned=1" in capsys.readouterr().out
     assert (tmp_path / "moved.jpg").read_bytes() == b"keep"
+
+
+def test_run__rechecks_a_file_when_directory_entry_type_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw, archive, command = local_chain(tmp_path)
+    (raw / "pic.jpg").write_bytes(b"photo")
+    (raw / ".photo-keeper-tmp").write_bytes(b"internal")
+    scan = os.scandir
+
+    @contextmanager
+    def flaky_scan(path: str | int) -> Iterator[Iterator[os.DirEntry[str]]]:
+        with scan(path) as iterator:
+            rows = []
+            for entry in iterator:
+                if entry.name in {"pic.jpg", ".photo-keeper-tmp"}:
+                    proxy = Mock(wraps=entry)
+                    proxy.name = entry.name
+                    proxy.is_dir.side_effect = PermissionError(errno.EACCES, "cannot inspect entry")
+                    rows.append(proxy)
+                else:
+                    rows.append(entry)
+            yield iter(rows)
+
+    monkeypatch.setattr(os, "scandir", flaky_scan)
+    assert main(command) == 0
+    assert (archive / "pic.jpg").read_bytes() == b"photo"
+    assert (raw / ".photo-keeper-tmp").read_bytes() == b"internal"
+    assert not (archive / ".photo-keeper-tmp").exists()
