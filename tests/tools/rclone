@@ -13,8 +13,16 @@ manifest = sys.stdin.buffer.read().decode("utf-8", "surrogateescape") if "--file
 with history.open("a") as out:
     out.write(json.dumps([args, manifest]) + "\n")
 step = json.loads((directory / "steps.json").read_text())[count]
-if args[0] != step["op"]:
+index = 0
+while args[index] in {"--config", "--tpslimit", "--tpslimit-burst"}:
+    index += 2
+if args[index] != step["op"]:
     sys.exit(f"expected {step['op']}, got {args}")
+for name, data in step.get("changes", {}).items():
+    target = Path(name).resolve()
+    if not target.is_relative_to(directory.parent.resolve()):
+        sys.exit("scripted change outside the test fixture")
+    target.write_bytes(data.encode())
 for name, data in step.get("writes", {}).items():
     target = Path(args[-1]) / name
     target.parent.mkdir(parents=True, exist_ok=True)
