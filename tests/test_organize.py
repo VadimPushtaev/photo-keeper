@@ -248,3 +248,25 @@ def test_run__cleanup_rechecks_after_a_transfer_error(
     assert photo.is_file()
     assert (phone / "07/picture.heic").is_file()
     assert [args[0] for args, _ in transport.calls] == ["lsjson", "copy", "lsjson"]
+
+
+def test_run__preview_only_plans_cleanup_with_present_prerequisites(
+    tmp_path: Path, transport: ScriptedRclone, capfd: pytest.CaptureFixture[str]
+) -> None:
+    phone, command = legacy_command(tmp_path, source=True, raw=True)
+    raw = phone / "__raw__"
+    media = raw_file(raw, "image.heic", b"media")
+    local = raw_file(raw, "source-absent.heic", b"other")
+    pending = raw_file(raw, "month-absent.heic", b"new")
+    raw_file(phone / "07", media.name, b"media")
+    raw_file(phone / "07", local.name, b"other")
+    transport.listing([entry(media.name), entry("raw-absent.heic", b"download")])
+    assert main([*command, "--dry-run"]) == 0
+    summary = capfd.readouterr().out
+    assert "planned=1," in summary
+    assert "sort_planned=1," in summary
+    assert "source_deleted=0, raw_deleted=0," in summary
+    assert "source_delete_planned=1, raw_delete_planned=1" in summary
+    assert all(p.exists() for p in (media, local, pending))
+    assert not (phone / "07" / pending.name).exists()
+    assert [args[0] for args, _ in transport.calls] == ["lsjson"]
