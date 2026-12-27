@@ -5,7 +5,7 @@ namespace PhotoKeeper.Remote
 theorem failed_transfer_requires_independent_evidence (r : Listed) (size kind)
     (ok : verifySize r true size = .ok kind) : r.checksum ≠ none := by
   intro h
-  simp [verifySize, h, bind, Except.bind, throw, MonadExceptOf.throw] at ok
+  simp [verifySize, h, bind, Except.bind, throw] at ok
 
 theorem verified_listing_preserves_checksum (sum : Checksum) (actual : String) (out : Checksum)
     (verified : verifyDigest (some sum) actual = .ok out) :
