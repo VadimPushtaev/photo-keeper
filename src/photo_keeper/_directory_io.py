@@ -1,8 +1,21 @@
 """One no-follow directory read with byte-preserving names and per-entry errno."""
 
+import errno
 import json
 import os
 import re
+
+
+def lstat_mode(path: str) -> int:
+    """Return mode zero for a missing or unrepresentable path, as pathlib predicates do."""
+    try:
+        return os.lstat(path).st_mode
+    except ValueError:
+        return 0
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return 0
+        raise
 
 
 def scandir(path: bytes, pattern: str = "") -> str:

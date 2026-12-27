@@ -5,7 +5,9 @@ namespace PhotoKeeper.Media
 open LeanPy.Python
 
 private def date (text : String) : IO (Option (Int × Int)) := do
-  let value := (text.take 10).toString.replace ":" "-"
+  let prefix := (text.take 10).toString
+  if prefix.toUTF8.data.contains 0 then return none
+  let value := prefix.replace ":" "-"
   let dateType ← (← import_ "datetime").getAttr "date"
   let parsed ← try dateType.callMethod "fromisoformat" #[← Py.ofString value] catch e =>
     if Storage.exceptionIs e "ValueError" then return none else throw e
@@ -21,7 +23,8 @@ def read (path : ByteArray) : IO Info := do
     if !Storage.exceptionIs e "FileNotFoundError" then throw e
     throw <| IO.userError "ExifTool is required for capture dates. Install libimage-exiftool-perl."
   let status ← (← result.getAttr "returncode").toInt
-  let raw ← (← result.getAttr "stdout").toString'
+  let bytes ← Storage.fromPath (← result.getAttr "stdout")
+  let raw := if bytes.data.contains 0 then "" else (String.fromUTF8? bytes).getD ""
   let some tags := metadataRecord status raw |
     throw <| Storage.pathError ("ExifTool could not inspect ".toUTF8 ++ Storage.name path ++ ".".toUTF8)
   return ⟨← (candidateDates tags).findSomeM? date, hasCamera tags⟩

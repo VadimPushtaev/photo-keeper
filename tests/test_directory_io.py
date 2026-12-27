@@ -1,13 +1,14 @@
 import errno
 import json
 import os
+import stat
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
-from photo_keeper._directory_io import scandir
+from photo_keeper._directory_io import lstat_mode, scandir
 
 
 def test_scandir__retains_raw_names_and_never_follows_symlinks(tmp_path: Path) -> None:
@@ -63,3 +64,12 @@ def test_scandir__propagates_host_failure_without_errno(
     with pytest.raises(OSError, match="filesystem failed") as raised:
         scandir(os.fsencode(tmp_path))
     assert raised.value is error
+
+
+def test_lstat_mode__distinguishes_a_missing_path_from_a_dangling_symlink(tmp_path: Path) -> None:
+    target, link = tmp_path / "absent", tmp_path / "link"
+    link.symlink_to(target)
+    assert lstat_mode(str(target)) == 0
+    assert lstat_mode("a\x00b") == 0
+    assert stat.S_ISLNK(lstat_mode(str(link)))
+    assert stat.S_ISDIR(lstat_mode(str(tmp_path)))

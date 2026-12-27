@@ -16,10 +16,7 @@ def entries (path : ByteArray) (pattern : String := "") : IO (Array Entry) := do
   return rows.map fun (hex, kind, number) => ⟨fromHex hex, kind, number⟩
 
 private def fileKind (p : ByteArray) : IO Layout.FileKind := do
-  let info ← try Storage.call "os" "lstat" #[← pyPath p] catch e =>
-    if exceptionIs e "FileNotFoundError" || exceptionIs e "NotADirectoryError" ||
-        exceptionIs e "ValueError" || (toString e).contains "[Errno 40]" then return .other else throw e
-  let mode ← info.getAttr "st_mode"
+  let mode ← call "photo_keeper._directory_io" "lstat_mode" #[← pyPath p]
   if ← (← call "stat" "S_ISLNK" #[mode]).toBool then return .symlink
   if ← (← call "stat" "S_ISDIR" #[mode]).toBool then return .directory
   return .other
