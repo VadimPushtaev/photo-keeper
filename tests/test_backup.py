@@ -387,3 +387,32 @@ def test_run__capture_lookup_caches_each_archive_directory(
     assert sum(os.path.samestat(info, archive.stat()) for info in scanned) == 1
     assert sum(os.path.samestat(info, root.stat()) for info in scanned) == 1
     assert len(remote.calls) == 1
+
+
+def test_run__capture_copy_skips_a_directory_named_like_the_photo_in_another_year(
+    tmp_path: Path, remote: ScriptedRclone
+) -> None:
+    config, root = remote_config(tmp_path, template="{year}")
+    unrelated = root / "2020/x.jpg"
+    unrelated.mkdir(parents=True)
+    capture_tags(remote.directory, {"x.jpg": {"DateTimeOriginal": "2025:06:01"}})
+    remote.listing([listed("x.jpg", "img", "2025-06-02")])
+    remote.queue("copy", writes={"x.jpg": "img"})
+
+    report = counts(command(config, "run", "camera"))
+    assert (report["copied"], report["failed"]) == (1, 0)
+    assert unrelated.is_dir()
+    assert (root / "2025/x.jpg").read_bytes() == b"img"
+
+
+def test_run__cleanup_keeps_fresh_source_when_the_only_archive_candidate_is_a_directory(
+    tmp_path: Path, remote: ScriptedRclone
+) -> None:
+    config, root = remote_config(tmp_path, template="{year}", options="delete_source=true")
+    (root / "2020/x.jpg").mkdir(parents=True)
+    remote.listing([])
+    remote.listing([listed("x.jpg", "img", "2025-06-02")])
+
+    report = counts(command(config, "run", "camera"))
+    assert (report["source_deleted"], report["failed"]) == (0, 0)
+    assert [args[0] for args, _ in remote.calls] == ["lsjson", "lsjson"]
