@@ -62,10 +62,10 @@ private def receive (a : ArchiveIO) (source : String) (rows : Array Listed) (sta
 private def transfer (a : ArchiveIO) (source : String) (rows : Array Listed) (n count : Nat) :
     IO App.Counts := do
   App.infoBytes (batchMessage rows n count)
-  let stage ← Storage.callKw "tempfile" "mkdtemp" #[]
+  let temp ← Storage.callKw "tempfile" "TemporaryDirectory" #[]
     #[("dir", ← Storage.pyPath a.root), ("prefix", ← LeanPy.Python.Py.ofString ".photo-keeper-")]
-  try receive a source rows (← Storage.fromPath stage)
-  finally discard <| Storage.call "shutil" "rmtree" #[stage]
+  try receive a source rows (← Storage.fromPath (← temp.getAttr "name"))
+  finally discard <| temp.callMethod "cleanup" #[]
 
 def stepPlan (step : App.Step) : Plan :=
   ⟨step.destination, dating step.destination (step.date_source == "capture"), step.window, 16⟩
