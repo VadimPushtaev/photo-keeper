@@ -36,7 +36,16 @@ def test_run__prefers_first_valid_capture_tag(
 
 
 @pytest.mark.parametrize(
-    ("output", "code"), [("", 1), ("[]", 0), ("{}", 0), ('{"x":true}', 0), ("[1]", 0), ("[{}]", 2)]
+    ("output", "code"),
+    [
+        ("", 1),
+        ("[]", 0),
+        ("{}", 0),
+        ('{"x":true}', 0),
+        ("[1]", 0),
+        ("[{}]", 2),
+        ('[{"DateTimeOriginal":"2024:05:20"}]\x00error', 0),
+    ],
 )
 def test_run__invalid_exiftool_reply_preserves_input(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, code: int

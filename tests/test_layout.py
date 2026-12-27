@@ -1,5 +1,6 @@
 """Layout behavior visible from the installed application."""
 
+import errno
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -67,3 +68,29 @@ def test_run__refuses_destination_symlink_before_traversal(
     )
     assert main(["--config", str(config), "run", "camera"]) == 1
     assert "symlink" in caplog.text
+
+
+def test_run__permission_error_in_source_is_not_an_empty_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    source, archive = tmp_path / "input [Errno 40]", tmp_path / "archive"
+    source.mkdir()
+    archive.mkdir()
+    photo = source / "photo.jpg"
+    photo.write_bytes(b"keep")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[[chains]]\nname="trip"\nenabled=true\n[[chains.steps]]\ntype="copy"\n'
+        f'from={{local="{source}"}}\nto="{archive}"\ndate_source="modified"\n'
+    )
+    lstat = os.lstat
+
+    def deny_source(path: str | Path, *, dir_fd: int | None = None) -> os.stat_result:
+        if Path(path) == source:
+            raise PermissionError(errno.EACCES, "denied", str(source))
+        return lstat(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(os, "lstat", deny_source)
+    assert main(["--config", str(config), "run", "trip"]) == 1
+    assert "denied" in caplog.text
+    assert photo.read_bytes() == b"keep"
