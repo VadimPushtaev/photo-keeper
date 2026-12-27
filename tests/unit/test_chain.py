@@ -67,8 +67,12 @@ class TestUpstreamFiles:
         second = remote.add(path="other.jpg", size=5)
         unknown = remote.add(path="unknown.jpg", size=-1)
         upstream = UpstreamFiles(entries=[first, second, unknown], storage=LocalStorage())
-        assert upstream.names == {"trip/strasse.jpg", "other.jpg", "unknown.jpg"}
-        assert dict(upstream.by_size) == {5: [first, second], -1: [unknown]}
+        assert upstream.contains(
+            path=Path("unused"), relative=Path("trip/strasse.jpg"), size=0, checksum=("md5", "x")
+        )
+        assert upstream.contains(
+            path=Path("unused"), relative=Path("new"), size=0, checksum=("md5", "x")
+        )
 
     @pytest.mark.parametrize(("data", "expected"), [(b"abc", True), (b"xyz", False)])
     def test_contains__compares_content_across_hash_algorithms(
