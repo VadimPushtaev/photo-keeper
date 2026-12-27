@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.config_command import rejected
+
 
 @pytest.mark.parametrize(
     ("content", "command", "status", "expected"),
@@ -64,3 +66,30 @@ def test_main__configuration_contract(
     )
     assert result.returncode == status
     assert expected in (result.stdout if status == 0 else result.stderr)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        (
+            'name="phone"\nsource="cloud:/.PHOTO-KEEPER-CLEANUP/photos"',
+            "reserved cleanup holding area",
+        ),
+        ('name="\u3000phone"', "surrounding whitespace"),
+        (
+            'name="phone"\n[[chains.steps]]\ntype="sort"\nfrom="previous"\nto="/archive"',
+            "after step 1",
+        ),
+        (
+            (
+                'name="phone"\n[[chains.steps]]\ntype="organize"\nfrom={local="/in"}\n'
+                'to="/archive/{year}/{year}"'
+            ),
+            "invalid folder or date placeholder",
+        ),
+    ],
+)
+def test_main__config_validation_through_command(tmp_path: Path, body: str, reason: str) -> None:
+    config = tmp_path / "chain.toml"
+    config.write_text("[[chains]]\n" + body)
+    rejected(config, reason)
