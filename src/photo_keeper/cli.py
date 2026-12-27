@@ -4,7 +4,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from photo_keeper.bindings.library import library
+from photo_keeper._library import library
 
 
 def main(argv: Sequence[str] | None = None) -> int:
