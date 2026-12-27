@@ -49,7 +49,7 @@ private def process (client : App.Client) (op : String) (args : Array ByteArray)
     let mut msg := s!"rclone {op} failed (exit {code})"
     if !inherit then
       let detail ← (← reply.getAttr "stderr").callMethod "decode" #[← Py.ofString "utf-8", ← Py.ofString "replace"]
-      let detail := (← detail.toString').trimAscii.toString
+      let detail := String.fromUTF8! (← Storage.fromPath (← detail.callMethod "strip" #[]))
       if !detail.isEmpty then msg := msg ++ ": " ++ detail
     throw <| IO.userError msg
   reply.getAttr "stdout"
