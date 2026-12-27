@@ -212,3 +212,58 @@ def test_run__undated_filename_with_undecodable_byte_only_fails_that_file(
     assert remote.removed == [good.path]
     assert remote.entries == [undated]
     assert (archive / "2025/ok.jpg").read_bytes() == b"image"
+
+
+@pytest.mark.parametrize(
+    ("third_hash", "kinds", "planned"),
+    [
+        ({}, ["quickxor"], 0),
+        ({"mailru": "3" * 40}, ["quickxor", "mailru"], 0),
+        ({"mailru": "4" * 40}, ["quickxor", "mailru"], 1),
+    ],
+    ids=["unknown-content", "matches", "all-different"],
+)
+def test_run__same_size_upstream_hashes_are_read_once_in_listing_order(  # noqa: PLR0913
+    *,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    third_hash: dict[str, str],
+    kinds: list[str],
+    planned: int,
+) -> None:
+    first, archive = tmp_path / "first", tmp_path / "archive"
+    first.mkdir()
+    archive.mkdir()
+    (archive / "image").write_bytes(b"img")
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:first" }\n'
+        f'to = "{first}"\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    upstream = [
+        {"Path": "one", "Size": 3, "Hashes": {"quickxor": "0" * 40}},
+        {"Path": "two", "Size": 3, "Hashes": {"quickxor": "1" * 40}},
+        {"Path": "three", "Size": 3, "Hashes": third_hash},
+        {"Path": "four", "Size": 3, "Hashes": {"mailru": "4" * 40}},
+    ]
+    listed = [
+        {"Path": "image", "Size": 3, "Hashes": {"sha256": hashlib.sha256(b"img").hexdigest()}}
+    ]
+    hashed = []
+
+    def transport(*args: str) -> str:
+        if args[0] == "lsjson":
+            return json.dumps(upstream if args[-1] == "cloud:first" else listed)
+        assert args[0] == "hashsum"
+        assert Path(args[-1]) == archive / "image"
+        hashed.append(args[1])
+        return {"quickxor": "2" * 40, "mailru": "3" * 40}[args[1]] + "  image"
+
+    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", staticmethod(transport))
+    assert main(["--config", str(config), "run", "camera", "--dry-run"]) == 0
+    assert f"source_delete_planned={planned}" in capfd.readouterr().out
+    assert hashed == kinds
