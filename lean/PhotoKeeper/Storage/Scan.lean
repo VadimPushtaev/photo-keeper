@@ -12,7 +12,7 @@ structure Entry where
 
 def entries (path : ByteArray) : IO (Array Entry) := do
   let json ← (← call "photo_keeper._directory_io" "scandir" #[← Py.ofBytes path]).toString'
-  let rows : Array (String × String × Nat) ← IO.ofExcept (Lean.Json.parse json >>= Lean.fromJson?)
+  let rows : Array (String × (String × Nat)) ← IO.ofExcept (Lean.Json.parse json >>= Lean.fromJson?)
   return rows.map fun (hex, kind, number) => ⟨fromHex hex, kind, number⟩
 
 private def fileKind (p : ByteArray) : IO Layout.FileKind := do

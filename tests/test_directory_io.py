@@ -15,7 +15,7 @@ def test_scandir__retains_raw_names_and_never_follows_symlinks(tmp_path: Path) -
     link.symlink_to(tmp_path / "sub")
     result = {
         bytes.fromhex(key).decode("utf-8", "surrogatepass"): (kind, errno)
-        for key, kind, errno in json.loads(scandir(os.fsencode(tmp_path)))
+        for key, (kind, errno) in json.loads(scandir(os.fsencode(tmp_path)))
     }
     assert result == {name: ("file", 0), "sub": ("directory", 0), "link": ("other", 0)}
     with pytest.raises(NotADirectoryError):

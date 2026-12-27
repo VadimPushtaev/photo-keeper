@@ -24,7 +24,7 @@ def scandir(path: bytes) -> str:
                     if exc.errno is None:
                         raise
                     kind, number = "other", exc.errno
-                rows.append((entry.name.encode("utf-8", "surrogatepass").hex(), kind, number))
+                rows.append((entry.name.encode("utf-8", "surrogatepass").hex(), (kind, number)))
             return json.dumps(rows, separators=(",", ":"))
     finally:
         os.close(directory)
