@@ -18,8 +18,9 @@ def scanBatch (plan : Layout.ScanPlan) (folder : Layout.Folder) (root : ByteArra
   for row in rows do
     let parts := dir.parts ++ [row.name]
     let rel := dir.relative ++ [row.name]
-    if row.errno != 0 then throw (← Storage.entryError (Layout.joinParts parts) row.errno)
-    match classify recursive blocked row.kind row.name with
+    -- A failed entry-type probe remains a possible file until its turn to visit.
+    let kind := if row.errno == 0 then row.kind else "file"
+    match classify recursive blocked kind row.name with
     | .descend => children := ⟨parts, rel⟩ :: children
     | .visit => files := files.push ⟨root, Layout.joinParts parts, Layout.joinParts rel, folder⟩
     | .skip => pure ()
