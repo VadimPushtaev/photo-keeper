@@ -1,6 +1,9 @@
+import errno
 import json
 import os
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -27,3 +30,36 @@ def test_scandir__filters_unrelated_archive_entries_before_serialization(tmp_pat
         (tmp_path / name).mkdir()
     rows = json.loads(scandir(os.fsencode(tmp_path), "[0-9]{4}"))
     assert {bytes.fromhex(hex_name) for hex_name, _ in rows} == {b"2024", b"2025"}
+
+
+def test_scandir__reports_an_entry_error_for_lean_to_classify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = Mock()
+    entry.name = "2024"
+    entry.is_dir.side_effect = PermissionError(errno.EACCES, "cannot inspect")
+    monkeypatch.setattr(os, "scandir", Mock(return_value=nullcontext([entry])))
+    assert json.loads(scandir(os.fsencode(tmp_path))) == [[b"2024".hex(), ["other", errno.EACCES]]]
+
+
+def test_scandir__preserves_directory_name_and_errno_on_read_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "scandir", Mock(side_effect=PermissionError(errno.EACCES, "denied")))
+    with pytest.raises(PermissionError) as error:
+        scandir(os.fsencode(tmp_path))
+    assert error.value.filename == str(tmp_path)
+    assert error.value.errno == errno.EACCES
+
+
+def test_scandir__propagates_host_failure_without_errno(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = Mock()
+    entry.name = "2024"
+    error = OSError("filesystem failed")
+    entry.is_dir.side_effect = error
+    monkeypatch.setattr(os, "scandir", Mock(return_value=nullcontext([entry])))
+    with pytest.raises(OSError, match="filesystem failed") as raised:
+        scandir(os.fsencode(tmp_path))
+    assert raised.value is error

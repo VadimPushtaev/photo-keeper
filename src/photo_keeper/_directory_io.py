@@ -7,9 +7,8 @@ import re
 
 def scandir(path: bytes, pattern: str = "") -> str:
     accepts = re.compile(pattern).fullmatch if pattern else None
-    directory = os.open(
-        path.decode("utf-8", "surrogatepass"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    )
+    name = path.decode("utf-8", "surrogatepass")
+    directory = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with os.scandir(directory) as entries:
             rows = []
@@ -30,5 +29,11 @@ def scandir(path: bytes, pattern: str = "") -> str:
                     kind, number = "other", exc.errno
                 rows.append((entry.name.encode("utf-8", "surrogatepass").hex(), (kind, number)))
             return json.dumps(rows, separators=(",", ":"))
+    except OSError as exc:
+        # scandir on a descriptor can omit the directory from a read error.
+        filename: object = exc.filename
+        if exc.errno is not None and not isinstance(filename, str):
+            raise OSError(exc.errno, exc.strerror, name) from exc
+        raise
     finally:
         os.close(directory)
