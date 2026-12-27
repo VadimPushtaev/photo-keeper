@@ -2,43 +2,39 @@ import PhotoKeeper.Remote.Presence
 
 namespace PhotoKeeper.Remote
 
-@[simp] theorem check_known_name (p : Presence) (name : String) (size : Int) (known)
-    (h : p.names.contains name = true) : p.check name size known = .present := by
-  simp [Presence.check, h]
+theorem cached_read_preserves_digest (known : List Checksum) (digest : String → String)
+    (kind other : String) :
+    (((readSum (m := Id) digest known kind).2.lookup other).getD (digest other)) =
+      (known.lookup other).getD (digest other) := by
+  cases h : known.lookup kind with
+  | some value => simp [readSum, h, pure]
+  | none =>
+    by_cases same : kind = other
+    · subst other; simp [readSum, h, bind, pure]
+    · have distinct : (other == kind) = false := by simpa using Ne.symm same
+      simp [readSum, h, bind, pure, List.lookup_cons, distinct]
 
-theorem compareSums_absent (known : List Checksum) (rows : List (Option Checksum))
-    (h : compareSums known rows = .absent) :
-    ∀ row ∈ rows, ∃ kind expected actual, row = some (kind, expected) ∧
-      known.lookup kind = some actual ∧ actual ≠ expected := by
-  induction rows with
+theorem matches_false_requires_different_content (known : List Checksum) (digest : String → String)
+    (rows : List (Option Checksum)) (absent : matchesUpstream (m := Id) digest known rows = false) :
+    ∀ row ∈ rows, ∃ kind expected, row = some (kind, expected) ∧
+      (known.lookup kind).getD (digest kind) ≠ expected := by
+  induction rows generalizing known with
   | nil => simp
   | cons row rest ih =>
     cases row with
-    | none => simp [compareSums] at h
+    | none => contradiction
     | some pair =>
       obtain ⟨kind, expected⟩ := pair
-      simp only [compareSums] at h
-      split at h
+      let read := readSum (m := Id) digest known kind
+      have step : (if read.1 == expected then true else matchesUpstream (m := Id) digest read.2 rest) = false := absent
+      split at step
       · contradiction
-      · rename_i actual found
-        split at h
-        · contradiction
-        · rename_i different
-          intro r hr
-          rcases List.mem_cons.mp hr with rfl | hr
-          · exact ⟨_, _, _, rfl, found, by simpa using different⟩
-          · exact ih h r hr
-
-theorem resolved_absence_has_check (p : Presence) (name : String) (size : Int)
-    (digest : String → String) (fuel : Nat) (known : List Checksum)
-    (absent : resolve (m := Id) p name size digest fuel known = false) :
-    ∃ evidence, p.check name size evidence = .absent := by
-  induction fuel generalizing known with
-  | zero => contradiction
-  | succ n ih =>
-    cases h : p.check name size known with
-    | absent => exact ⟨known, h⟩
-    | present => simp [resolve, h, pure] at absent
-    | hash kind => exact ih _ (by simpa [resolve, h, bind] using absent)
+      · rename_i different
+        intro row member
+        rcases List.mem_cons.mp member with rfl | later
+        · refine ⟨kind, expected, rfl, ?_⟩
+          cases h : known.lookup kind <;> simpa [read, readSum, h, pure, bind] using different
+        · obtain ⟨k, v, eq, ne⟩ := ih read.2 step row later
+          exact ⟨k, v, eq, by simpa [read, cached_read_preserves_digest] using ne⟩
 
 end PhotoKeeper.Remote

@@ -8,43 +8,31 @@ abbrev Checksum := String × String
 /-- Names have already undergone the filesystem host's Unicode case fold. -/
 structure Presence where
   names : Std.HashSet String := {}
-  bySize : Std.HashMap Int (Array (Option Checksum)) := {}
+  bySize : Std.HashMap Int (List (Option Checksum)) := {}
 
-def Presence.add (p : Presence) (name : String) (size : Int) (sum : Option Checksum) : Presence :=
-  ⟨p.names.insert name, p.bySize.insert size ((p.bySize.getD size #[]).push sum)⟩
+/-- The caller traverses the snapshots backwards so each bucket has listing order. -/
+def Presence.prepend (p : Presence) (name : String) (size : Int) (sum : Option Checksum) : Presence :=
+  ⟨p.names.insert name, p.bySize.insert size (sum :: p.bySize.getD size [])⟩
 
-inductive Match where
-  | present
-  | absent
-  | hash (kind : String)
-  deriving DecidableEq, Repr
+def readSum [Monad m] (digest : String → m String) (known : List Checksum) (kind : String) :
+    m (String × List Checksum) := do
+  if let some actual := known.lookup kind then return (actual, known)
+  let actual ← digest kind
+  return (actual, (kind, actual) :: known)
 
-/-- Request additional local hashes in listing order, only until a match is certain. -/
-def compareSums (known : List Checksum) : List (Option Checksum) → Match
-  | [] => .absent
-  | none :: _ => .present
-  | some (kind, expected) :: rest =>
-    match known.lookup kind with
-    | none => .hash kind
-    | some actual => if actual == expected then .present else compareSums known rest
-
-def Presence.check (p : Presence) (name : String) (size : Int) (known : List Checksum) : Match :=
-  if p.names.contains name || p.bySize.contains (-1) then .present
-  else compareSums known (p.bySize.getD size #[]).toList
-
-/-- Each request adds a previously unknown algorithm. A size bucket bounds the number
-of different algorithms it can contain. Exhaustion conservatively retains the source. -/
-def resolve [Monad m] (p : Presence) (name : String) (size : Int) (digest : String → m String) :
-    Nat → List Checksum → m Bool
-  | 0, _ => pure true
-  | fuel + 1, known => do
-    match p.check name size known with
-    | .present => return true
-    | .absent => return false
-    | .hash kind => resolve p name size digest fuel ((kind, ← digest kind) :: known)
+/-- Scan directly in listing order. A query reads each extra algorithm at most once. -/
+def matchesUpstream [Monad m] (digest : String → m String) (known : List Checksum) :
+    List (Option Checksum) → m Bool
+  | [] => pure false
+  | none :: _ => pure true
+  | some (kind, expected) :: rest => do
+    let (actual, known) ← readSum digest known kind
+    if actual == expected then return true
+    matchesUpstream digest known rest
 
 def Presence.containsM [Monad m] (p : Presence) (name : String) (size : Int)
     (sum : Checksum) (digest : String → m String) : m Bool :=
-  resolve p name size digest ((p.bySize.getD size #[]).size + 1) [sum]
+  if p.names.contains name || p.bySize.contains (-1) then pure true
+  else matchesUpstream digest [sum] (p.bySize.getD size [])
 
 end PhotoKeeper.Remote

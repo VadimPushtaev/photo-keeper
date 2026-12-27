@@ -31,7 +31,7 @@ def Listing.read (text : String) : Except String Listing := do
   return ⟨rows.map fun r => ⟨⟨⟨r.path.map Nat.toUInt8⟩, r.size, r.modified, r.checksum⟩, r.folded⟩⟩
 
 def Listing.presence (listings : List Listing) : Presence :=
-  listings.foldl (fun p l => l.rows.foldl (fun p r => p.add r.folded r.size r.checksum) p) {}
+  listings.foldr (fun l p => l.rows.foldr (fun r p => p.prepend r.folded r.size r.checksum) p) {}
 
 def Listed.timestamp (r : Listed) := r.modified.map fun s => Bindings.listingTime s.time
 
