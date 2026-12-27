@@ -148,3 +148,37 @@ def test_run__failed_delete_stops_before_next_verified_batch(
     assert [call.args[0] for call in command.call_args_list] == ["lsjson", "lsjson", "delete"]
     assert command.call_args.kwargs["input_text"].splitlines() == names[:16]
     assert all((archive / name).read_bytes() == b"img" for name in names)
+
+
+def test_run__malformed_provider_checksum_cannot_publish_or_delete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    archive = tmp_path / "out"
+    archive.mkdir()
+    config = tmp_path / "chain.toml"
+    config.write_text(
+        '[[chains]]\nname = "camera"\nenabled = true\n'
+        '[[chains.steps]]\ntype = "copy"\nfrom = { rclone = "cloud:camera" }\n'
+        f'to = "{archive}"\ndelete_source = true\n'
+    )
+    calls = []
+
+    def transport(*args: str, **_kwargs: object) -> str:
+        calls.append(args[0])
+        if args[0] == "lsjson":
+            return json.dumps([{"Path": "a", "Size": 3, "Hashes": {"quickxor": "a" * 40}}])
+        if args[0] == "copy":
+            (Path(args[-1]) / "a").write_bytes(b"img")
+            return ""
+        if args[0] == "hashsum":
+            return "a" * 40 + "\0trailing bytes  a"
+        raise AssertionError(f"Unexpected rclone operation {args[0]}")
+
+    monkeypatch.setattr("photo_keeper.remote.rclone.Rclone._run", staticmethod(transport))
+    assert main(["--config", str(config), "run", "camera"]) == 1
+    summary = capfd.readouterr().out
+    assert "copied=0" in summary
+    assert "source_deleted=0" in summary
+    assert "failed=1" in summary
+    assert calls == ["lsjson", "copy", "hashsum", "lsjson"]
+    assert list(archive.iterdir()) == []
