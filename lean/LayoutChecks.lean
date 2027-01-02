@@ -72,6 +72,8 @@ import PhotoKeeper.Remote.Presence.Theorems
 import PhotoKeeper.Remote.RcloneListing.Lemmas
 import PhotoKeeper.Remote.RcloneListing.Tests
 import PhotoKeeper.Remote.RcloneListing.Theorems
+import PhotoKeeper.Remote.Staging.Tests
+import PhotoKeeper.Remote.Staging.Theorems
 import PhotoKeeper.Remote.Transport.Tests
 import PhotoKeeper.Remote.Transport.Theorems
 import PhotoKeeper.RemoteFile.Lemmas

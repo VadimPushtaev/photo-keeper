@@ -1,4 +1,4 @@
-import PhotoKeeper.Remote.Staging
+import PhotoKeeper.Remote.Staging.Host
 import PhotoKeeper.Remote.ArchiveIO
 import PhotoKeeper.Remote.Messages
 
