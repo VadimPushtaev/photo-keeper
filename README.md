@@ -158,7 +158,12 @@ is saved with a checksum suffix. Cleanup holds exclusive access to its input pat
 Two copies of the same chain are blocked.
 Photo Keeper tracks active runs in `~/.local/state/photo-keeper/locks`.
 Failed downloads are cleaned up on exit.
-An abrupt kill or power loss can leave a hidden `.photo-keeper-*` staging directory.
+After an abrupt kill or power loss, the next non-dry remote copy to the same root
+can reclaim abandoned `.photo-keeper-stage-*` directories once their records are
+24 hours old. Each batch holds an exclusive lock in the Linux lock registry and
+passes it to the rclone copy process. Cleanup skips locked batches and checks the
+recorded path and directory inode before removal. Older unregistered folders
+(such as `.photo-keeper-abcdefgh`) require manual review.
 
 The summary reports counts for downloads, organization, cleanup, and their previews.
 `sorted` counts new organize outputs. `sort_unchanged` counts existing organize outputs verified

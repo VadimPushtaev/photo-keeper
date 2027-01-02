@@ -11,6 +11,7 @@ The installed Python command calls one Lean function, `run_cli(argv)`, and retur
 | Locks | [App/Locks.lean](lean/PhotoKeeper/App/Locks.lean) and [Lock/Registry.lean](lean/PhotoKeeper/Lock/Registry.lean) | Chooses which paths to lock, serializes competing runs and reads records written by older releases. |
 | Local files | [Local/Scan.lean](lean/PhotoKeeper/Local/Scan.lean), [Local/Copy.lean](lean/PhotoKeeper/Local/Copy.lean) and [Local/Cleanup.lean](lean/PhotoKeeper/Local/Cleanup.lean) | Discovers folders, selects routes, publishes verified files and checks raw and archived content again before deletion. |
 | Remote files | [Remote/Transport.lean](lean/PhotoKeeper/Remote/Transport.lean), [Remote/Copy.lean](lean/PhotoKeeper/Remote/Copy.lean) and [Remote/Cleanup.lean](lean/PhotoKeeper/Remote/Cleanup.lean) | Constructs rclone commands, verifies staged batches and protects sources still present in an upstream snapshot. |
+| Download staging | [Staging.lean](lean/PhotoKeeper/Remote/Staging.lean) and [Staging/Host.lean](lean/PhotoKeeper/Remote/Staging/Host.lean) | Decides which abandoned batches qualify for removal and holds the Linux lock through deletion. [Proofs](lean/PhotoKeeper/Remote/Staging/Theorems.lean) cover the decision given filesystem observations. [CLI tests](tests/test_staging.py) exercise lock inheritance and interruption. |
 
 ## Where Python is involved
 

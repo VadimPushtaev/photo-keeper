@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import sys
+import time
 from pathlib import Path
 
 directory = Path(__file__).parent
@@ -33,6 +34,12 @@ for name, destination in step.get("links", {}).items():
     (Path(args[-1]) / name).symlink_to(destination)
 for name in step.get("read_only_directories", []):
     (Path(args[-1]) / name).chmod(0o555)
+if step.get("pause"):
+    (directory / "ready").touch()
+    for _ in range(600):
+        if (directory / "resume").exists():
+            break
+        time.sleep(0.05)
 if step.get("interrupt_parent"):
     os.kill(os.getppid(), signal.SIGINT)
 sys.stdout.write(step.get("stdout", ""))

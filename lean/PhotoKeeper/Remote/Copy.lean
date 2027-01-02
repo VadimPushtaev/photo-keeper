@@ -1,3 +1,4 @@
+import PhotoKeeper.Remote.Staging.Host
 import PhotoKeeper.Remote.ArchiveIO
 import PhotoKeeper.Remote.Messages
 
@@ -33,11 +34,11 @@ private def pendingRows (a : ArchiveIO) (rows : Array Listed) (dry : Bool) :
       result := {result with failed := result.failed + 1}
   return (result, pending)
 
-private def receive (a : ArchiveIO) (source : String) (rows : Array Listed) (staging : ByteArray) :
+private def receive (a : ArchiveIO) (source : String) (rows : Array Listed) (staging : ByteArray) (lockFd : LeanPy.Python.Py) :
     IO App.Counts := do
   let mut result := {}
   let failed ← try
-    Transport.download a.client source staging (rows.map (·.path))
+    Transport.download a.client source staging (rows.map (·.path)) lockFd
     pure false
   catch err =>
     unless (toString err).startsWith "rclone copy failed (exit " ||
@@ -62,10 +63,7 @@ private def receive (a : ArchiveIO) (source : String) (rows : Array Listed) (sta
 private def transfer (a : ArchiveIO) (source : String) (rows : Array Listed) (n count : Nat) :
     IO App.Counts := do
   App.infoBytes (batchMessage rows n count)
-  let temp ← Storage.callKw "tempfile" "TemporaryDirectory" #[]
-    #[("dir", ← Storage.pyPath a.root), ("prefix", ← LeanPy.Python.Py.ofString ".photo-keeper-")]
-  try receive a source rows (← Storage.fromPath (← temp.getAttr "name"))
-  finally discard <| temp.callMethod "cleanup" #[]
+  Staging.withDirectory a.root (receive a source rows)
 
 def stepPlan (step : App.Step) : Plan :=
   ⟨step.destination, dating step.destination (step.date_source == "capture"), step.window, 16⟩
@@ -74,6 +72,7 @@ def copy (client : App.Client) (source : String) (step : App.Step) (listing : Li
     IO App.Counts := do
   let plan := stepPlan step
   let a ← ArchiveIO.open client plan.layout plan.mode
+  unless dry do Staging.cleanup a.root
   let (counts, pending) ← pendingRows a (← selectedRows plan listing) dry
   let count := plan.batchCount pending.size
   let mut counts := counts
