@@ -3,7 +3,7 @@ import PhotoKeeper.Lock.Record
 namespace PhotoKeeper.Lock
 open LeanPy.Python Paths
 
-private def stateDirectory : IO Py := do
+def stateDirectory : IO Py := do
   let path ← (← import_ "pathlib").getAttr "Path"
   let home ← path.callMethod "home" #[]
   home.callMethod "joinpath" #[← Py.ofString ".local/state/photo-keeper/locks"]

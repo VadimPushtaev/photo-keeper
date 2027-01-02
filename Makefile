@@ -1,7 +1,9 @@
-.PHONY: install check lint typecheck format test build deploy
+.PHONY: pre-commit install check lint typecheck format test build deploy
 
 install:
 	poetry install
+
+pre-commit: check
 
 check: lint typecheck test
 	poetry check --lock

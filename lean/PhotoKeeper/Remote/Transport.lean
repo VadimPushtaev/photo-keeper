@@ -27,7 +27,8 @@ def deleteFlags : List String := ["--files-from-raw", "-", "--no-traverse",
 specifies the command, manifest, inheritance and all rclone flags. Output remains binary so
 an embedded NUL can never shorten a checksum. -/
 private def process (client : App.Client) (op : String) (args : Array ByteArray)
-    (input : Option ByteArray := none) (inherit : Bool := false) : IO Py := do
+    (input : Option ByteArray := none) (inherit : Bool := false)
+    (passFds : Array Py := #[]) : IO Py := do
   let mut argv := #[← Py.ofString "rclone"]
   if let some cfg := client.config then argv := argv ++ #[← Py.ofString "--config", ← Storage.pyPath cfg]
   if let some rate := client.rate then
@@ -39,7 +40,7 @@ private def process (client : App.Client) (op : String) (args : Array ByteArray)
     | some bytes => do Storage.call "os" "fsencode" #[← Storage.pyPath bytes]
   let reply ← try
     Storage.callKw "subprocess" "run" #[← Py.ofList argv]
-      #[("input", stdin), ("capture_output", ← Py.ofBool (!inherit))]
+      #[("input", stdin), ("pass_fds", ← Py.ofList passFds), ("capture_output", ← Py.ofBool (!inherit))]
   catch err =>
     if Storage.exceptionIs err "FileNotFoundError" then
       throw <| IO.userError "rclone is required and must be available on PATH."
@@ -61,9 +62,9 @@ def listing (client : App.Client) (source : String) (recursive : Bool) : IO Py :
   process client "lsjson" (opts.toArray.map String.toUTF8)
 
 def download (client : App.Client) (source : String) (target : ByteArray)
-    (paths : Array ByteArray) : IO Unit := do
+    (paths : Array ByteArray) (lockFd : Py) : IO Unit := do
   let args := (copyFlags.toArray.map String.toUTF8) ++ #[source.toUTF8, target]
-  discard <| process client "copy" args (some (manifest paths)) true
+  discard <| process client "copy" args (some (manifest paths)) true #[lockFd]
 
 def deleteFiles (client : App.Client) (source : String) (paths : Array ByteArray) : IO Unit := do
   if paths.isEmpty then return
